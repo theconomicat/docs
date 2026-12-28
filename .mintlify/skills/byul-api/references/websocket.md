@@ -46,3 +46,5 @@ Ignore message types you do not know.
 ## Resume
 
 Keep the last `cursor` of each subscription. After a disconnect, subscribe with the same filter and that cursor as `after`. Resuming covers up to 500 articles and 24 hours. An article can arrive twice, so store by `data.id` and overwrite.
+
+Resumes are counted per account: 30 on Pro and 100 on Business, refilled over 5 minutes. Past that the subscription starts from now with `resume_gap` (`reason: "unavailable"`) and no `news.removed` for the time away: read the gap with `GET /v1/news` and withdrawn ids with `GET /v1/removals`. Reconnect with a growing wait, not in a tight loop.

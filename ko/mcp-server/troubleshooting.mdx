@@ -118,7 +118,7 @@ HTTP `429`에 `rate_limited` 코드와 `Retry-After` 헤더가 있고 `X-RateLim
 | --- | --- | --- |
 | `Input validation error: Invalid arguments for tool search_news: unknown argument query; allowed: symbols, category, min_importance, breaking_only, source, since, until, limit, cursor; there is no keyword search, so pass the company ticker in symbols, ...` | AI가 없는 매개변수를 보냈습니다. 키워드 검색은 없습니다. 글에 쓸 수 있는 매개변수가 나옵니다 | 종목 코드, 분류, 출처, 시간으로 물어봅니다 |
 | `Input validation error: Invalid arguments for tool get_latest_news: limit: must be a whole number from 1 to 1000, for example 10, ...` | `limit`이 1부터 1,000까지의 정수가 아닙니다. 요금제 최대치보다 큰 값은 오류가 아니라 낮춰집니다 | 더 작은 수로 요청합니다 |
-| `Input validation error: Invalid arguments for tool search_news: since: must be an ISO 8601 time with a time zone, for example 2026-12-26T09:00:00Z, ...` | 시각이나 시간대가 없는 날짜입니다 | 시각까지 적거나 질문에서 시간대를 말합니다 |
+| `Input validation error: Invalid arguments for tool search_news: since: must be an ISO 8601 time with a time zone, for example 2026-12-26T09:00:00Z, ...` | 시각이나 시간대가 없는 날짜이거나, 2월 30일처럼 없는 날짜입니다 | 실제로 있는 날짜에 시각까지 적거나 질문에서 시간대를 말합니다 |
 | `since must be earlier than until, for example {"since":"2026-12-25T00:00:00Z","until":"2026-12-26T00:00:00Z"}. ...` | 기간이 거꾸로이거나 비어 있습니다 | 두 시각을 바꿉니다 |
 | `Unknown source. Use one of: byul-live, x, cnbc, ...` | 없는 출처 id입니다 | 오류에 나온 목록의 id를 씁니다 |
 | `The cursor is not valid. Pass latest_cursor from get_latest_news as after, or next_cursor from search_news as cursor, exactly as returned, or leave it out to start from the newest. ...` | 커서가 바뀌었거나 다른 매개변수에 들어갔습니다 | 커서 없이 다시 시작합니다 |

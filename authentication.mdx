@@ -24,6 +24,7 @@ curl "https://data.byul.ai/v1/usage" \
 | --- | --- |
 | A key in the URL query string | `400` `key_in_query`, even when the key is valid. Create a new key, because URLs are logged |
 | A request to `http://` | `403` `https_required`. It is not redirected. Create a new key, because it was sent without encryption |
+| A client that supports only TLS 1.1 or older, or only TLS 1.2 cipher suites without ECDHE key exchange and AES-GCM or ChaCha20-Poly1305 | The connection fails before any HTTP answer. TLS 1.3 and the usual TLS 1.2 suites of current HTTP clients work |
 | A missing, wrong, revoked or expired key | `401` `invalid_key`. It does not count toward the monthly quota |
 | 300 `401` responses to one IP address within a minute | The IP address is blocked for 10 minutes, and its connections fail without an answer. Do not retry a `401` |
 | A REST or MCP request from a web page | It fails in the browser, because the API sends no CORS headers |
@@ -32,18 +33,22 @@ Every error body is JSON with a `code` field. See [Errors](/errors).
 
 ## Keys
 
-Create, rotate and revoke keys in the [developer dashboard](https://www.byul.ai/developers/dashboard).
+Create, view and delete keys in the [developer dashboard](https://www.byul.ai/developers/dashboard).
 
-- A key starts with `byul_live_` and is 51 characters long. The full key is shown only once, when you create or rotate it.
-- Active keys per [plan](/plans): 1 on Free and Dev, 5 on Pro, 20 on Business.
-- Limits belong to the account. All keys share them, so a second key does not add requests.
+- A key starts with `byul_live_` and is 51 characters long.
+- The dashboard hides each key. Select the eye icon to show the full key again and copy it. You can do this up to 10 times a minute.
+- A key that the dashboard cannot show again is marked. This applies to keys created before this feature was added. Create a new key and delete the old one.
+- Active keys per [plan](/plans): 2 on Free, 3 on Dev, 10 on Pro, 20 on Business.
+- Limits belong to the account. All keys share them, so another key does not add requests.
+- For each key, the dashboard shows when it was last used and how many requests it made in the last 30 days that count toward the monthly quota. Days are in UTC, and the numbers can be up to a minute behind.
+- Anyone who can sign in to your dashboard can view your keys. Keys are stored encrypted.
 - There is no test key and no sandbox. Free has the same endpoints and response format as the paid plans.
 
 ## Replace a key
 
-**Rotate** gives you a new key with the same name. The old key keeps working for 24 hours, then expires. In that time it does not count toward your plan's number of keys.
+To replace a key, create a new key, change your service to use it, then delete the old key. Both keys work until you delete the old one.
 
-- To end the old key earlier, choose **Revoke**. The dashboard shows when each key was last used.
-- If the key leaked, tick **Revoke the old key now** when you rotate. The old key then stops within about a minute.
-- A revoked or expired key returns `401`. This cannot be undone.
-- When a key is revoked, open WebSocket connections that used it close within about a minute.
+- If you are at your plan's number of keys, delete a key first. The dashboard shows when each key was last used.
+- If a key leaked, delete it. It stops within about a minute.
+- A deleted key is revoked and returns `401`. This cannot be undone.
+- When a key is deleted, open WebSocket connections that used it close within about a minute.

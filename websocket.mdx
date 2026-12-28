@@ -121,6 +121,15 @@ An article looks like this. The outer `id` is your subscription and `data.id` is
 }
 ```
 
+## How fast articles arrive
+
+The server sends an article to your connection as soon as byul.ai stores it. It does not wait for a timer. This normally takes less than one second, counted from the moment the article is stored (`created_at`).
+
+- **What this covers.** Only the time from storing the article to writing it to your connection. The network between the server and your program is extra.
+- **What it does not cover.** The time between a publisher releasing a story and byul.ai storing it. That time depends on the source. You can see it as the gap between `published_at` and `created_at`.
+- **It is not a guaranteed maximum.** Articles stored within the same 0.2 seconds can be sent up to 0.2 seconds apart. If the server loses its live feed from the database, it checks for new articles every second until the feed is back.
+- **Later changes are slower.** An importance score that is added or raised after the article was stored is sent within about a minute, as `news.updated`, or as `news.created` if the article only now matches your `min_importance`.
+
 ## Continue after a disconnect
 
 1. For each subscription, keep the last `cursor` you received. Before the first article, use the one in `subscribed`.
@@ -152,7 +161,7 @@ You can continue across up to 500 articles and 24 hours. Beyond that you receive
 | --- | --- |
 | `too_many` | The first part was sent, up to 500 articles. The rest was not |
 | `too_old` | The cursor is more than 24 hours old. Nothing you missed was sent |
-| `unavailable` | The server could not read the rest |
+| `unavailable` | The server could not read the rest, or your account asked for too many replays in a short time. See [Limits](#limits) |
 
 To get the rest, call `GET /v1/news` with the same filter and `after` set to this `cursor`, and repeat with each new `latest_cursor` until `has_more` is `false`. These calls count toward your monthly quota. New articles keep arriving on the connection in the meantime, so keep their cursors apart from the one you are catching up from.
 
@@ -352,3 +361,4 @@ A wrong subscribe request does not close the connection. You receive an `error` 
 - A connection holds 10 subscriptions, and a subscription 100 symbols.
 - You can send 10 messages per second, with bursts of up to 30, and each can be 16 KB.
 - If more than 1 MB of unread data waits for you, the connection is dropped.
+- Subscribing with `after` replays what you missed, and replays are counted per account: 30 on Pro and 100 on Business, which is every subscription on every connection once. The count refills gradually and is full again after 5 minutes. Past it, the subscription still starts and new articles arrive, but you receive `resume_gap` with the reason `unavailable` and nothing from the time you were away is sent, including `news.removed`. Read the missed articles with `GET /v1/news` and the withdrawn ones with [`GET /v1/removals`](/api-reference/compliance/list-removals).
