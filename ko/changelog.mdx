@@ -1,0 +1,25 @@
+---
+title: "변경 기록"
+description: "API, MCP 서버, 문서에서 바뀐 내용입니다."
+---
+
+## API가 바뀌는 방식
+
+API 버전은 경로에 있는 `v1` 하나입니다. 아래 변경은 언제든 있을 수 있으니 코드가 받아들일 수 있게 만드세요.
+
+- 새 주소, 새 선택 매개변수, 기존 매개변수의 새 값
+- 응답의 새 필드, 새 WebSocket 메시지 종류
+- 새 오류 `code`, `detail` 문구 변경
+- 새 출처와 새 데이터
+
+뉴스 출처 목록은 줄어들 수도 있습니다. 지금의 목록은 [`GET /v1/sources`](/ko/api-reference/compliance/list-sources)에서 받으세요.
+
+## 출시 기록
+
+<Update label="v1" description="첫 출시">
+  - 뉴스 REST: `GET /v1/news`, `GET /v1/news/{id}`, `GET /v1/sources`, `GET /v1/removals`, `GET /v1/usage`
+  - [금융 데이터](/ko/market-data) REST: `GET /v1/data`, `GET /v1/data/{dataset}`. 데이터 6종
+  - MCP 도구: `get_latest_news`, `search_news`, `list_datasets`, `get_market_data`, `get_usage`
+  - [WebSocket](/ko/websocket): `wss://data.byul.ai/v1/stream`. Pro와 Business 요금제
+  - [요금제](/ko/plans): Free, Dev, Pro, Business. Dev와 Pro는 월간이나 연간으로 결제합니다
+</Update>

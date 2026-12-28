@@ -1,0 +1,105 @@
+---
+title: "Pagination"
+description: "The before and after cursors of GET /v1/news: read older articles, or continue from where you stopped."
+---
+
+`GET https://data.byul.ai/v1/news` with the header `Authorization: Bearer YOUR_API_KEY` returns up to `limit` articles, newest first, and two cursors. Only this endpoint has cursors.
+
+```json
+{
+  "data": [],
+  "next_cursor": "Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "latest_cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "has_more": true
+}
+```
+
+| Field | Type | Send it as | Meaning |
+| --- | --- | --- | --- |
+| `next_cursor` | string or `null` | `before` | Returns older articles, newest first. `null` when there are no older articles, and always `null` on a request with `after` |
+| `latest_cursor` | string | `after` | Returns articles that arrived later, oldest first. Always present, even when `data` is empty |
+| `has_more` | boolean | | Without `after`: older articles are left. With `after`: more new articles are waiting |
+
+`limit` is 1 to 50 and 20 by default. A value above your plan's maximum is lowered to it: 5 on Free, 20 on Dev, 50 on Pro and Business. Above 50 returns `400`.
+
+## Rules for cursors
+
+- Cursors are opaque strings. Do not parse, build or change them.
+- `before` and `after` cannot be combined.
+- `next_cursor` only works as `before`, and `latest_cursor` only works as `after`.
+- A cursor does not remember your filters. Send the same filters with it.
+- A cursor that is not valid returns `400` with the code `invalid_cursor`. Start again without a cursor.
+- You can store a cursor and use it later. What it returns is still limited by your plan's news history.
+- A page can hold fewer articles than `limit`, or none, while `has_more` is `true`. Check `has_more`, not the number of articles.
+
+## Read older articles
+
+Send `next_cursor` as `before`, keep the same filters, and repeat while `has_more` is `true`. Each page is one request, so set `since` to stop where you need to. Works on every plan, within the plan's news history.
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/news?symbols=NVDA&before=NEXT_CURSOR" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+params = {"symbols": "NVDA", "since": "2026-12-26T00:00:00Z"}
+articles = []
+
+while True:
+    res = requests.get(
+        "https://data.byul.ai/v1/news",
+        headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+        params=params,
+        timeout=10,
+    )
+    res.raise_for_status()
+    page = res.json()
+    articles += page["data"]
+    if not page["has_more"]:
+        break
+    params["before"] = page["next_cursor"]
+
+print(len(articles))
+```
+
+```javascript JavaScript
+// Node.js 18 or later. Save as older.mjs
+const params = new URLSearchParams({
+  symbols: "NVDA",
+  since: "2026-12-26T00:00:00Z",
+});
+const articles = [];
+
+while (true) {
+  const res = await fetch(`https://data.byul.ai/v1/news?${params}`, {
+    headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` },
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  const page = await res.json();
+  articles.push(...page.data);
+  if (!page.has_more) break;
+  params.set("before", page.next_cursor);
+}
+
+console.log(articles.length);
+```
+</CodeGroup>
+
+## Get new articles
+
+Send `latest_cursor` as `after`. Articles come in the order they reached byul.ai, oldest first. If `has_more` is `true`, call again right away with the new `latest_cursor`. [Poll for new articles](/polling) has a complete loop.
+
+```bash
+curl "https://data.byul.ai/v1/news?symbols=NVDA&after=LATEST_CURSOR" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## Other endpoints
+
+`GET /v1/data/{dataset}` returns one page: raise `limit` or use `symbols`. `GET /v1/sources` and `GET /v1/removals` return everything at once.

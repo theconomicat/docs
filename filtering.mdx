@@ -1,0 +1,108 @@
+---
+title: "Filter news"
+sidebarTitle: "Filtering"
+description: "The query parameters of GET /v1/news: symbols, category, importance, source, breaking, time and limit."
+---
+
+`GET https://data.byul.ai/v1/news` with the header `Authorization: Bearer YOUR_API_KEY` takes the query parameters below. Send any combination. An article must pass all of them. A parameter that is not in this table returns `400`.
+
+| Parameter | Value | An article passes if | Example |
+| --- | --- | --- | --- |
+| [`symbols`](#symbols) | Up to 20 tickers, separated by commas | It mentions at least one of them | `symbols=NVDA,TSLA` |
+| [`category`](#category) | `global`, `crypto` or `korea`. One value | Its category is this one | `category=crypto` |
+| [`min_importance`](#importance) | A number from 0 to 10. Decimals are accepted | It has a score, and the score is this or higher | `min_importance=7` |
+| [`source`](#source) | Up to 20 source ids, separated by commas | It comes from one of them | `source=cnbc,byul-live` |
+| [`breaking`](#breaking-news) | `true` or `false` | `true`: it is breaking news. `false`: it is not | `breaking=true` |
+| [`since`](#time) | RFC 3339 time with a time zone | byul.ai received it at this time or later | `since=2026-12-26T00:00:00Z` |
+| [`until`](#time) | RFC 3339 time with a time zone | byul.ai received it before this time | `until=2026-12-27T00:00:00Z` |
+| `limit` | An integer from 1 to 50. Default 20 | Sets the page size. A value above your plan's maximum is lowered to it: 5 on Free, 20 on Dev, 50 on Pro and Business | `limit=20` |
+| `before`, `after` | A cursor from a previous response | A cursor does not remember filters, so send the same filters with it. See [Pagination](/pagination) | |
+
+Inside `symbols` and `source`, the values are alternatives: NVDA **or** TSLA. Between parameters, the conditions add up: NVDA or TSLA, **and** importance 7 or higher. There is no keyword search.
+
+```bash
+curl "https://data.byul.ai/v1/news?symbols=NVDA,AMD,TSM&min_importance=7&since=2026-12-26T00:00:00Z" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+The response has `data`, `next_cursor`, `latest_cursor` and `has_more`. Each item of `data` is a [news object](/news-object).
+
+## Symbols
+
+- Upper and lower case are the same: `nvda` finds `NVDA`. Korean stocks use the form `005930.KS`.
+- A `symbols` filter leaves out articles whose `symbols` is empty.
+- You can also repeat the parameter: `symbols=NVDA&symbols=TSLA`.
+
+## Category
+
+`global` is world markets and US stocks, `crypto` is digital assets and `korea` is the Korean market, where most headlines are in Korean. Sending `category` twice returns `400`. For two categories, send two requests, or leave the filter out and check `category` in your code.
+
+## Importance
+
+`importance` is a score from 0 to 10 that byul.ai gives each article. A threshold of 7 keeps the news that tends to move markets.
+
+- Articles without a score are left out when you use `min_importance`.
+- A score can be added or raised a little after the article arrives. If you [poll with `after`](/polling#know-what-can-be-missed), a recent article that reaches your threshold later is delivered then.
+
+## Source
+
+Get the ids from [`GET /v1/sources`](/api-reference/compliance/list-sources), which does not use the monthly quota. An id that is not a source returns `400`. `byul-live` is byul.ai breaking news. `x` is every post on X, and you cannot filter by account.
+
+```bash
+curl "https://data.byul.ai/v1/sources" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```json
+{
+  "data": [
+    { "id": "byul-live", "name": "byul.ai", "domain": "byul.ai", "fields": ["title", "title_translations", "key_points"] },
+    { "id": "x", "name": "X", "domain": "x.com", "fields": ["title"] },
+    { "id": "cnbc", "name": "CNBC", "domain": "cnbc.com", "fields": ["title", "title_translations", "key_points"] }
+  ]
+}
+```
+
+## Breaking news
+
+`breaking=true` returns only breaking news. `breaking=false` leaves it out. Without the parameter you get both.
+
+## Time
+
+- `since` is inclusive and `until` is exclusive, so back-to-back ranges do not overlap.
+- Both compare with `created_at`, the time byul.ai received the article, not with `published_at`.
+- The time zone is required. `2026-12-26T00:00:00Z` and `2026-12-26T09:00:00+09:00` are the same moment. A date without a time, such as `2026-12-26`, returns `400`.
+- In a URL, write the `+` of a time zone as `%2B`: `since=2026-12-26T09:00:00%2B09:00`. HTTP libraries do this when you pass parameters as a dictionary or object.
+- Your [plan](/plans) sets how far back you can read: 24 hours on Free, 7 days on Dev, 365 days on Pro. Older articles are left out without an error.
+
+## Mistakes the API reports
+
+All of these return `400` with the code `invalid_parameter` and name the parameter in `parameter`. They count toward your monthly quota.
+
+| Request | Why |
+| --- | --- |
+| `?symbol=NVDA` | The parameter is `symbols` |
+| `?category=stocks` | Not one of `global`, `crypto`, `korea` |
+| `?category=global&category=crypto` | `category` can be given once |
+| `?min_importance=11` | Above 10 |
+| `?source=reuters` | Not an id from `GET /v1/sources` |
+| `?since=2026-12-26` | No time and time zone |
+| `?since=2026-12-27T00:00:00Z&until=2026-12-26T00:00:00Z` | `since` must be earlier than `until` |
+| `?limit=100` | Above 50 |
+| `?q=earnings` | There is no keyword search |
+
+```json
+{
+  "type": "https://docs.byul.ai/errors",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "invalid_parameter",
+  "detail": "`symbol` is not a known parameter. Allowed: symbols, category, min_importance, source, breaking, since, until, before, after, limit.",
+  "parameter": "symbol",
+  "request_id": "req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162"
+}
+```
+
+## The same filters elsewhere
+
+[WebSocket](/websocket#subscribe) takes the same filters as JSON in the `subscribe` message, where `symbols` and `source` are arrays, `symbols` holds up to 100 tickers and there is no `since` or `until`. [MCP](/mcp-server/tools) tools take them as arguments.

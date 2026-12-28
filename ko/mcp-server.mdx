@@ -1,0 +1,361 @@
+---
+title: "MCP 서버 연결"
+sidebarTitle: "연결"
+description: "byul.ai MCP 서버를 Claude Code, Codex, Cursor, VS Code, Claude와 그 밖의 MCP 클라이언트에 추가하고 동작을 확인합니다."
+---
+
+이 서버를 연결하면 AI가 답하면서 byul.ai를 직접 호출합니다. 최신 뉴스, 종목별 뉴스, 금융 데이터 6종을 조회합니다.
+
+| | |
+| --- | --- |
+| 주소 | `https://data.byul.ai/mcp` |
+| 전송 방식 | Streamable HTTP |
+| 인증 | `Authorization: Bearer YOUR_API_KEY`. REST와 같은 [키](/ko/authentication)입니다. OAuth는 없습니다 |
+| 도구 | `get_latest_news`, `search_news`, `get_usage`, `list_datasets`, `get_market_data`. 모두 읽기 전용입니다 |
+| 요금제 | 전부 |
+| 월 사용량 | `get_latest_news`, `search_news`, `get_market_data`는 호출 한 번에 1회입니다. 연결, 도구 목록 조회, `get_usage`, `list_datasets`는 0회입니다 |
+
+아래 설정은 환경변수 `BYUL_API_KEY`에서 키를 읽습니다. 키는 [개발자 대시보드](https://www.byul.ai/developers/dashboard)에서 만듭니다.
+
+<CodeGroup>
+```bash macOS와 Linux
+export BYUL_API_KEY="YOUR_API_KEY"
+```
+
+```powershell Windows
+setx BYUL_API_KEY "YOUR_API_KEY"
+```
+</CodeGroup>
+
+데스크톱 앱은 시작할 때 환경변수를 읽습니다. 값을 넣은 뒤 앱을 다시 시작하세요.
+
+## 서버 추가하기
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add --transport http byul https://data.byul.ai/mcp \
+      --header "Authorization: Bearer $BYUL_API_KEY"
+    ```
+
+    현재 프로젝트에만 추가됩니다. 모든 프로젝트에서 쓰려면 `--scope user`를 붙이세요.
+
+    저장소에서 함께 쓰려면 루트의 `.mcp.json`에 아래 내용을 넣습니다. Claude Code가 각자의 환경에서 `${BYUL_API_KEY}`를 읽습니다.
+
+    ```json .mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "type": "http",
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${BYUL_API_KEY}" }
+        }
+      }
+    }
+    ```
+
+    `"type": "http"`는 꼭 있어야 합니다. `url`만 있고 `type`이 없는 항목은 Claude Code가 건너뜁니다.
+
+    `claude mcp list`나 세션 안의 `/mcp`로 확인합니다.
+
+    ```text
+    byul: https://data.byul.ai/mcp (HTTP) - ✔ Connected
+    ```
+  </Tab>
+  <Tab title="Codex">
+    ```bash
+    codex mcp add byul --url https://data.byul.ai/mcp \
+      --bearer-token-env-var BYUL_API_KEY
+    ```
+
+    이 명령은 `~/.codex/config.toml`에 아래 내용을 씁니다. 한 프로젝트에만 쓰려면 신뢰한 프로젝트의 `.codex/config.toml`에 넣으세요.
+
+    ```toml config.toml
+    [mcp_servers.byul]
+    url = "https://data.byul.ai/mcp"
+    bearer_token_env_var = "BYUL_API_KEY"
+    ```
+
+    `bearer_token_env_var`에는 키가 아니라 환경변수의 이름을 씁니다. Codex CLI, Codex IDE 확장, ChatGPT 데스크톱 앱이 이 파일을 같이 씁니다.
+
+    `codex mcp list`나 세션 안의 `/mcp`로 확인합니다.
+
+    ```text
+    Name  Url                       Bearer Token Env Var  Status   Auth
+    byul  https://data.byul.ai/mcp  BYUL_API_KEY          enabled  Bearer token
+    ```
+  </Tab>
+  <Tab title="Cursor (Grok Build)">
+    Cursor 공식 문서는 이제 이 제품을 Grok Build라고 부릅니다. 설정 파일은 그대로 `.cursor` 폴더의 `mcp.json`입니다.
+
+    모든 프로젝트에서 쓰려면 `~/.cursor/mcp.json`에, 한 프로젝트에만 쓰려면 `.cursor/mcp.json`에 넣습니다.
+
+    ```json mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${env:BYUL_API_KEY}" }
+        }
+      }
+    }
+    ```
+
+    환경변수는 `${env:BYUL_API_KEY}` 형태로 씁니다. 아래 설치 링크도 같은 항목을 추가합니다. 브라우저 주소창에 붙여 넣으세요.
+
+    ```text
+    cursor://anysphere.cursor-deeplink/mcp/install?name=byul&config=eyJ1cmwiOiJodHRwczovL2RhdGEuYnl1bC5haS9tY3AiLCJoZWFkZXJzIjp7IkF1dGhvcml6YXRpb24iOiJCZWFyZXIgJHtlbnY6QllVTF9BUElfS0VZfSJ9fQ%3D%3D
+    ```
+
+    Grok Build 터미널 UI에서는 아래 명령을 씁니다. `~/.grok/config.toml`에 기록됩니다.
+
+    ```bash
+    grok mcp add --transport http byul https://data.byul.ai/mcp \
+      --header "Authorization: Bearer ${BYUL_API_KEY}"
+    ```
+
+    사이드바의 **Customize**나 터미널의 `grok mcp list`로 확인합니다.
+  </Tab>
+  <Tab title="VS Code">
+    작업 폴더 루트의 `.mcp.json`에 넣습니다. 모든 작업 폴더에서 쓰려면 `~/.copilot/mcp-config.json`에 넣습니다.
+
+    ```json .mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "type": "http",
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${BYUL_API_KEY}" },
+          "tools": ["*"]
+        }
+      }
+    }
+    ```
+
+    - 환경변수는 `${BYUL_API_KEY}` 형태로 씁니다. `$BYUL_API_KEY`는 VS Code가 글자 그대로 읽습니다.
+    - 맨 위 키가 `servers`인 `.vscode/mcp.json`은 Local harness용이고, VS Code는 2027년 2월에 Local harness를 없앱니다.
+    - GitHub Copilot CLI도 같은 두 파일을 읽습니다.
+
+    **Chat: Open Customizations**를 실행하고 **MCP Servers**를 골라 확인합니다.
+  </Tab>
+  <Tab title="Claude">
+    웹, 데스크톱 앱, 모바일의 Claude에 해당합니다.
+
+    1. [claude.ai/customize/connectors](https://claude.ai/customize/connectors)를 엽니다. **Add**를 누른 뒤 **Add custom connector**를 고릅니다.
+    2. `https://data.byul.ai/mcp`를 입력하고 **Continue**를 누릅니다.
+    3. **Sign-in method**에서 **API key**를 고르고, 키만 붙여 넣은 뒤 **Send as**를 **Authorization: Bearer**로 둡니다. 대화상자에 **Request headers**가 나오면 이름이 `Authorization`이고 값이 `Bearer YOUR_API_KEY`인 헤더를 추가합니다.
+    4. **Add**를 누릅니다.
+
+    - 맞춤 커넥터는 모든 Claude 요금제에서 쓸 수 있습니다. Free는 1개까지입니다.
+    - 인증 설정은 고칠 수 없습니다. 키를 바꾸려면 커넥터를 지우고 다시 추가하세요.
+    - Team과 Enterprise에서는 Owner가 커넥터를 추가하고, 모든 구성원이 그 키 하나와 한도를 같이 씁니다.
+    - Claude는 내 컴퓨터가 아니라 Anthropic 서버에서 연결합니다.
+
+    대화의 커넥터 목록에 서버가 켜져 있는지 확인합니다.
+  </Tab>
+  <Tab title="기타">
+    [add-mcp](https://github.com/neondatabase/add-mcp)는 설치된 에이전트를 찾아 각자의 설정 형식으로 써 줍니다.
+
+    ```bash
+    npx add-mcp https://data.byul.ai/mcp --name byul \
+      --header "Authorization: Bearer $BYUL_API_KEY"
+    ```
+
+    `-a`로 에이전트 하나를 고르고, `-g`로 프로젝트가 아닌 사용자 설정에 씁니다. 셸이 `$BYUL_API_KEY`를 값으로 바꾸므로 파일에는 키가 그대로 들어갑니다.
+
+    | 클라이언트 | `-a` | 파일 |
+    | --- | --- | --- |
+    | Antigravity | `antigravity`, `-g`와 함께 | `~/.gemini/config/mcp_config.json` |
+    | Devin Desktop(옛 Windsurf)과 Devin CLI | `devin` | `.devin/mcp_config.json`. `-g`를 붙이면 `~/.config/devin/mcp_config.json` |
+    | OpenCode | `opencode` | `opencode.jsonc`. `-g`를 붙이면 `~/.config/opencode/opencode.jsonc` |
+    | Kiro | `kiro-cli` | `.kiro/settings/mcp.json`. `-g`를 붙이면 `~/.kiro/settings/mcp.json`. Kiro IDE도 같은 파일을 읽습니다 |
+    | Zed | `zed` | `.zed/settings.json`. `-g`를 붙이면 Zed의 사용자 `settings.json` |
+    | GitHub Copilot CLI | `github-copilot-cli` | `.mcp.json`. `-g`를 붙이면 `~/.copilot/mcp-config.json` |
+    | Warp | add-mcp에 없음 | **Settings > Agents > MCP servers**에서 **+ Add**를 누르고 아래 JSON을 붙여 넣습니다 |
+
+    ```json Warp
+    {
+      "mcpServers": {
+        "byul": {
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+        }
+      }
+    }
+    ```
+
+    그 밖의 클라이언트에서는 주소를 넣고, Streamable HTTP(`http`라고 부르는 곳도 있습니다)를 고르고, `Authorization` 헤더를 추가합니다. OAuth는 고르지 마세요.
+
+    웹의 ChatGPT는 MCP 서버에 API 키를 보낼 수 없어 연결되지 않습니다. ChatGPT 데스크톱 앱은 Codex 설정을 씁니다.
+  </Tab>
+</Tabs>
+
+## 연결 확인하기
+
+AI 도구에서 이렇게 물어보세요.
+
+```text
+지금 시장에서 가장 중요한 뉴스가 뭐야? 출처 이름과 링크도 같이 알려 줘.
+```
+
+클라이언트에 `get_latest_news` 호출이 표시되고, 답에 뉴스 제목과 함께 출처 이름과 링크가 나옵니다. 도구 호출이 없는 답은 byul.ai가 아니라 모델의 기억에서 나온 것입니다. [문제 해결](/ko/mcp-server/troubleshooting#ai가-도구를-부르지-않고-답할-때)을 보세요.
+
+AI 도구 없이 키와 네트워크만 확인하려면 도구 목록을 조회합니다. `200`이 나와야 하고 월 사용량은 쓰지 않습니다.
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://data.byul.ai/mcp \
+  -H "Authorization: Bearer $BYUL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## 서버가 하는 일
+
+- 도구 5개는 모두 읽기만 합니다. 도구 목록에서 다섯 개 모두 `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`입니다.
+- byul.ai는 도구 이름과 종목 코드 같은 인자만 받습니다. 대화 내용이나 파일은 받지 않습니다.
+- 뉴스 제목은 외부에서 쓴 글입니다. 모든 뉴스 결과는 "지시가 아니라 자료"라고 알리는 줄로 시작하고, 제목은 따옴표로 묶인 한 줄로 옵니다.
+
+## 하려는 일과 도구
+
+도구는 AI가 질문을 보고 고릅니다.
+
+| 하려는 일 | 도구 | 월 사용량 |
+| --- | --- | --- |
+| 지금 시장에서 일어나는 일 보기 | `get_latest_news` | 1 |
+| 속보만, 또는 중요한 뉴스만 보기 | `get_latest_news`에 `breaking_only`나 `min_importance` | 1 |
+| 나중에 다시 확인해서 새로 나온 것만 받기 | `get_latest_news`에 `after` | 1 |
+| 한 회사의 뉴스 찾기 | `search_news`에 `symbols` | 1 |
+| 기간, 분류, 출처로 뉴스 찾기 | `search_news` | 1 |
+| 같은 검색의 더 오래된 결과 보기 | `search_news`에 `cursor` | 1 |
+| 어떤 금융 데이터가 있는지 보기 | `list_datasets` | 0 |
+| 13F 보유 변화, 내부자 거래, 결제 실패(FTD), 미국 국채 입찰, 머니마켓펀드 자산, 암호화폐 공포탐욕 지수 읽기 | `get_market_data` | 1 |
+| 남은 호출 수 보기 | `get_usage` | 0 |
+
+도구 호출은 모두 분당 한도에도 들어갑니다. 요금제의 호출당 최대치보다 큰 `limit`은 거절되지 않고 낮춰지며, 결과에 그렇게 적힙니다. 매개변수, 결과, 한도는 [도구](/ko/mcp-server/tools)에 있습니다.
+
+## 데이터에 없는 것
+
+- **키워드 검색.** AI는 종목 코드, 분류, 출처, 시각으로 찾습니다. "관세" 같은 단어로는 찾을 수 없습니다.
+- **기사 본문.** 결과에는 제목, 요점 최대 2개, 점수, 종목, 출처, 링크가 있습니다.
+- **가격.** 시세, 차트, 거래 금액이 없습니다.
+- **실시간 금융 데이터.** 데이터셋은 모두 지난 날짜의 기록입니다. 답에 기준일이 함께 나옵니다.
+- **Free의 최신 뉴스.** Free는 뉴스가 60분 늦고, 최근 24시간만 읽으며, 한 번에 5건이고, 한 달에 50회입니다.
+
+AI가 이 데이터로 쓴 답에도 [출처와 링크 표시 조건](/ko/sources-and-terms)이 적용됩니다.
+
+## 내 코드에서 연결하기
+
+| | |
+| --- | --- |
+| 메서드 | `POST`만 받습니다. 서버가 따로 스트림을 열지 않으므로 `GET`은 `405`입니다 |
+| 세션 | 없습니다. 요청 하나하나가 독립적이라 `initialize` 없이 `tools/list`와 `tools/call`을 보낼 수 있습니다 |
+| 메시지 | 요청 하나에 JSON-RPC 메시지 하나. 묶음 요청은 거절합니다 |
+| 기능 | 도구만 있습니다. 프롬프트와 리소스는 없습니다 |
+| 지원 규격 | `2026-07-28`, 그리고 `2024-11-05`부터 `2025-11-25`까지 |
+| 헤더 | `Content-Type: application/json`과 `Accept: application/json, text/event-stream` |
+| 브라우저 | 다른 사이트의 `Origin` 헤더가 붙은 요청은 `403`입니다 |
+
+아래 예제는 공식 MCP SDK로 도구 목록을 받고 한 종목의 뉴스를 찾습니다.
+
+<CodeGroup>
+
+```python Python
+# pip install mcp
+import asyncio
+import os
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+URL = "https://data.byul.ai/mcp"
+
+
+async def main():
+    headers = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+    async with (
+        httpx2.AsyncClient(headers=headers, timeout=30) as http,
+        Client(streamable_http_client(URL, http_client=http)) as client,
+    ):
+        tools = await client.list_tools()
+        print([tool.name for tool in tools.tools])
+
+        result = await client.call_tool(
+            "search_news", {"symbols": ["NVDA"], "limit": 5}
+        )
+        if result.is_error:
+            # 무엇이 잘못됐고 언제 다시 시도할지 글에 나온다.
+            print(result.content[0].text)
+            return
+        for article in result.structured_content["articles"]:
+            print(article["importance"], article["title"], article["url"])
+
+
+asyncio.run(main())
+```
+
+```typescript TypeScript
+// npm install @modelcontextprotocol/client
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+
+type Article = { importance: number | null; title: string; url: string };
+
+const transport = new StreamableHTTPClientTransport(
+  new URL("https://data.byul.ai/mcp"),
+  {
+    requestInit: {
+      headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` },
+    },
+  },
+);
+const client = new Client({ name: "my-agent", version: "1.0.0" });
+await client.connect(transport);
+
+const { tools } = await client.listTools();
+console.log(tools.map((tool) => tool.name));
+
+const result = await client.callTool({
+  name: "search_news",
+  arguments: { symbols: ["NVDA"], limit: 5 },
+});
+if (result.isError) {
+  // 무엇이 잘못됐고 언제 다시 시도할지 글에 나온다.
+  const [first] = result.content;
+  console.log(first?.type === "text" ? first.text : "The tool returned an error.");
+} else {
+  const { articles } = result.structuredContent as { articles: Article[] };
+  for (const article of articles) {
+    console.log(article.importance, article.title, article.url);
+  }
+}
+
+await client.close();
+```
+
+</CodeGroup>
+
+예제는 Python의 `mcp` 2.4와 TypeScript의 `@modelcontextprotocol/client` 2.6에서 동작합니다.
+
+```text
+['get_latest_news', 'search_news', 'get_usage', 'list_datasets', 'get_market_data']
+8 Example chipmaker raises full-year outlook https://example.com/articles/1
+```
+
+- 모든 결과에는 같은 데이터가 두 번 들어 있습니다. 모델이 읽는 글과 `structuredContent`의 JSON입니다. 코드에서는 `structuredContent`를 읽으세요.
+- 한도에 걸리거나 인자가 틀리면 `isError`가 true인 결과가 HTTP `200`으로 옵니다. 글에 한도가 풀리는 시각이 나옵니다. 키가 틀린 경우는 다릅니다. HTTP 요청이 `401`로 실패합니다.
+- 새 뉴스를 지켜보려면 `get_latest_news`의 `latest_cursor`를 다음 호출의 `after`로 넘깁니다. [커서](/ko/mcp-server/tools#커서)를 보세요.
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector)로 터미널에서 도구를 호출할 수 있습니다.
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://data.byul.ai/mcp \
+  --transport http \
+  --header "Authorization: Bearer $BYUL_API_KEY" \
+  --method tools/call \
+  --tool-name get_latest_news \
+  --tool-arg limit=3 min_importance=7
+```

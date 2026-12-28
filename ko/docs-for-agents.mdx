@@ -1,0 +1,101 @@
+---
+title: "AI용 문서"
+description: "이 문서를 글 그대로 읽는 방법입니다. llms.txt, llms-full.txt, Markdown 페이지, OpenAPI 문서, 문서 검색 MCP 서버, AGENTS.md나 CLAUDE.md에 붙일 조각이 있습니다."
+---
+
+| 주소 | 내용 | 쓰는 때 |
+| --- | --- | --- |
+| `https://docs.byul.ai/llms.txt` | 모든 페이지의 목록. 설명과 Markdown 링크가 있습니다 | 에이전트가 페이지를 직접 가져올 수 있을 때 |
+| `https://docs.byul.ai/llms-full.txt` | 모든 페이지를 담은 파일 하나 | 전체를 한 번에 붙여 넣거나 올릴 때 |
+| 페이지 주소 뒤에 `.md` | 그 페이지의 Markdown | 한 페이지만 필요할 때 |
+| `https://data.byul.ai/openapi.json` | OpenAPI 3.1로 쓴 REST API. 키가 필요 없습니다 | 클라이언트를 만들거나 요청을 검증할 때 |
+| `https://docs.byul.ai/mcp` | 문서 검색 MCP 서버. 이 문서를 검색합니다 | 에이전트가 코드를 쓰면서 찾아볼 때 |
+| `https://data.byul.ai/` | 문서, 이 안내, OpenAPI 문서, MCP, WebSocket, 대시보드의 주소를 담은 JSON. 키가 필요 없습니다 | 에이전트가 API 주소만 알고 시작할 때 |
+
+에이전트에게 연동을 맡기려면 [AI에게 구현 맡기기](/ko/ai-agents)에서 시작하세요.
+
+## Markdown 페이지
+
+어느 페이지든 주소 뒤에 `.md`를 붙입니다. 한국어 페이지는 `/ko` 아래에 있습니다.
+
+```bash
+curl https://docs.byul.ai/quickstart.md
+curl https://docs.byul.ai/ko/quickstart.md
+```
+
+원래 주소에 `Accept: text/markdown` 헤더를 붙여 요청해도 같은 Markdown이 옵니다. 모든 Markdown 페이지의 맨 위에 `llms.txt`의 주소와 API의 기본 정보가 붙으므로, 에이전트가 한 페이지만 열어도 나머지를 찾을 수 있습니다.
+
+## llms.txt와 llms-full.txt
+
+두 파일은 이 문서에서 자동으로 만들어지고 [llms.txt](https://llmstxt.org) 관례를 따릅니다. 영어 페이지만 실려 있습니다. 한국어 페이지는 `/ko/quickstart.md`처럼 각 페이지의 주소에서 Markdown으로 받습니다.
+
+## OpenAPI 문서
+
+```bash
+curl https://data.byul.ai/openapi.json
+```
+
+REST의 모든 엔드포인트, 매개변수, 필드, 오류가 들어 있습니다. 공식 SDK는 없으니 필요하면 이 문서로 타입이 있는 클라이언트를 만드세요. WebSocket과 MCP는 들어 있지 않습니다. [WebSocket으로 받기](/ko/websocket)와 [도구](/ko/mcp-server/tools)를 보세요.
+
+## 문서 검색 MCP 서버
+
+이 문서 사이트에는 자체 MCP 서버가 있습니다. 뉴스를 돌려주는 서버와는 다른 서버입니다.
+
+| | 문서 검색 MCP 서버 | 데이터 MCP 서버 |
+| --- | --- | --- |
+| 주소 | `https://docs.byul.ai/mcp` | `https://data.byul.ai/mcp` |
+| 돌려주는 것 | 이 문서의 검색 결과와 페이지 | 뉴스와 금융 데이터 |
+| API 키 | 필요 없음 | 필요 |
+| 월 사용량 | 쓰지 않음 | 뉴스와 데이터 도구가 씀 |
+| 답하는 질문 | "결과를 어떻게 넘겨 봐?" | "오늘 NVDA에 무슨 일이 있었어?" |
+| 설정 | 아래 | [MCP 서버 연결](/ko/mcp-server) |
+
+<CodeGroup>
+```bash Claude Code
+claude mcp add --transport http byul-docs https://docs.byul.ai/mcp
+```
+
+```bash Codex
+codex mcp add byul-docs --url https://docs.byul.ai/mcp
+```
+
+```bash 다른 에이전트
+npx add-mcp https://docs.byul.ai/mcp --name byul-docs
+```
+</CodeGroup>
+
+각 페이지의 제목 옆 메뉴에도 같은 서버가 있습니다. **Copy MCP Server**, **Copy MCP install command**, **Connect to Cursor**, **Connect to VS Code**입니다.
+
+## AGENTS.md나 CLAUDE.md에 붙일 조각
+
+에이전트는 내 프로젝트의 지침 파일에 문서 주소가 적혀 있을 때 문서를 가장 잘 따릅니다. 아래 내용을 `AGENTS.md`, `CLAUDE.md` 또는 쓰는 도구의 규칙 파일에 붙여 넣으세요.
+
+````md
+## byul.ai API
+
+byul.ai is newer than your training data. Read the docs before you write byul.ai code, and do not guess endpoints, parameters or fields.
+
+- Start here: https://docs.byul.ai/ai-agents.md
+- Every page: https://docs.byul.ai/llms.txt (add .md to any docs address for Markdown)
+- Schemas: https://data.byul.ai/openapi.json
+- REST: https://data.byul.ai/v1 with the header `Authorization: Bearer $BYUL_API_KEY`
+- MCP: https://data.byul.ai/mcp (Streamable HTTP, same header)
+- WebSocket: wss://data.byul.ai/v1/stream (Pro and Business)
+- Unknown query parameters return 400. There is no keyword search, article body or price data.
+- Page with `next_cursor` as `before`, poll with `latest_cursor` as `after`, and send the same filters each time.
+- On 429 read `code`: wait for `Retry-After` on `rate_limited`, stop on `quota_exceeded`. Never retry 401.
+- Wherever a headline is shown, show `source.name` and link to `url`.
+````
+
+## 페이지 메뉴
+
+모든 페이지의 제목 옆에 메뉴가 있습니다.
+
+| 메뉴 | 하는 일 |
+| --- | --- |
+| Copy page | 페이지를 Markdown으로 복사합니다 |
+| View as Markdown | 페이지를 Markdown으로 엽니다 |
+| Open in Claude, Open in ChatGPT | 이 페이지를 맥락으로 대화를 시작합니다 |
+| Copy MCP Server, Copy MCP install command | 문서 검색 MCP 서버의 주소나 `npx add-mcp` 명령을 복사합니다 |
+| Connect to Cursor, Connect to VS Code | 그 편집기에 문서 검색 MCP 서버를 추가합니다 |
+| Set up with an AI agent | [AI에게 구현 맡기기](/ko/ai-agents)를 엽니다 |

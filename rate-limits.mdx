@@ -1,0 +1,215 @@
+---
+title: "Rate limits"
+description: "Limits per plan, what counts as a request, the headers that report usage, the two kinds of 429 and code that retries correctly."
+---
+
+Your account has two limits, requests per minute and requests per month. Both come back as HTTP `429`, with a different `code`: `rate_limited` means wait and retry, `quota_exceeded` means stop.
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| Requests per minute | 5 | 30 | 300 | 600 |
+| Requests per month | 50 | 10,000 | 1,000,000 | 5,000,000 |
+| Articles or rows per request | 5 | 20 | 50 | 50 |
+
+- Limits belong to the account. All keys share them, and so do REST, MCP and WebSocket.
+- At a limit, requests are refused until it resets. Nothing is charged for going over.
+- `limit=50` costs the same as `limit=1`, and a `304` after `If-None-Match` still counts as one request.
+- The minute is a clock minute in UTC, not the last 60 seconds. The count starts again at second 0.
+- The month starts on your account's own date, not on the first of the month, and resets every month on yearly billing too. See [When your usage resets](/billing#when-your-usage-resets).
+
+## What counts
+
+One REST request or one MCP tool call is one request, however many articles or rows it returns.
+
+| Request | Monthly quota | Per-minute limit |
+| --- | --- | --- |
+| `GET /v1/news`, `GET /v1/news/{id}`, `GET /v1/data/{dataset}` | 1 | 1 |
+| MCP `get_latest_news`, `search_news`, `get_market_data` | 1 | 1 |
+| `GET /v1/usage`, `GET /v1/sources`, `GET /v1/removals`, `GET /v1/data` | 0 | 1 |
+| MCP `get_usage`, `list_datasets` | 0 | 1 |
+| MCP connecting, listing tools, ping | 0 | 0 |
+| Opening a WebSocket connection | 0 | 1 |
+| WebSocket messages | 0 | 0 |
+
+| Response | Counts toward the monthly quota |
+| --- | --- |
+| `200`, and `304` after `If-None-Match` | Yes |
+| `400` and `404`, except `key_in_query` | Yes |
+| `401`, `429`, `500`, `503` | No |
+| An MCP tool call refused for bad arguments, an unknown tool or an invalid cursor | No. It counts toward the per-minute limit |
+
+Requests with a monthly quota of 0 keep working after the monthly quota is used up, so you can always read your usage.
+
+## Read your limits
+
+Every REST response to a valid key has these headers, including `429`:
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | Requests allowed per minute |
+| `X-RateLimit-Remaining` | Requests left in this minute |
+| `X-RateLimit-Reset` | Unix time in seconds when the minute ends |
+| `X-Quota-Limit` | Requests allowed in this monthly period |
+| `X-Quota-Remaining` | Requests left in this monthly period |
+| `X-Quota-Reset` | Unix time in seconds when the monthly period ends |
+| `Retry-After` | Only on `429` and `503`: seconds to wait |
+| `X-Request-Id` | Id of this request, for support |
+
+[`GET /v1/usage`](/api-reference/account/get-usage) returns the same numbers as JSON and does not use the monthly quota:
+
+```bash
+curl "https://data.byul.ai/v1/usage" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```json
+{
+  "data": {
+    "plan": "dev",
+    "minute": { "limit": 30, "remaining": 29, "reset_at": "2026-12-26T00:01:00.000Z" },
+    "month": { "limit": 10000, "used": 1204, "remaining": 8796, "reset_at": "2027-01-01T00:00:00.000Z" }
+  }
+}
+```
+
+`plan` is `free`, `dev`, `pro` or `business`. The counts are integers, and `reset_at` is an RFC 3339 time in UTC.
+
+## Two kinds of 429
+
+| | `rate_limited` | `quota_exceeded` |
+| --- | --- | --- |
+| Which limit | Requests per minute | Requests per month |
+| `Retry-After` | Seconds until the minute ends, 60 at most | Seconds until the monthly period ends. This can be days |
+| What to do | Wait, then send the same request again | Stop. Retrying does not help until the reset, or until you move to a higher plan |
+| When it ends | `X-RateLimit-Reset` | `X-Quota-Reset` |
+
+```json
+{
+  "type": "https://docs.byul.ai/errors",
+  "title": "Too Many Requests",
+  "status": 429,
+  "code": "rate_limited",
+  "detail": "The per-minute request limit is reached. Wait `retry_after_seconds` seconds (same value as the Retry-After header), then retry.",
+  "retry_after_seconds": 21,
+  "request_id": "req_dcb91ca711554cc9b01edc9df7e6e636"
+}
+```
+
+A `quota_exceeded` body has `reset_at`, the time the quota resets, in place of `retry_after_seconds`. A `429` does not count toward your monthly quota.
+
+The [limit per IP address](/plans#limits-per-ip-address) also answers `429` `rate_limited` with `Retry-After`. That response comes before your key is checked, so it has no `X-RateLimit` or `X-Quota` headers. Handle it the same way: wait, then retry.
+
+## Retry correctly
+
+Retry `rate_limited`, `500`, `503` and requests that got no response. Wait for `Retry-After` when it is there, and otherwise wait longer after each failure. Do not retry anything else: the answer stays the same until you change the request, the key or the plan. Works on every plan.
+
+<CodeGroup>
+```python Python
+# pip install requests
+import os
+import time
+
+import requests
+
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+
+
+class QuotaExceeded(Exception):
+    """The monthly quota is used up. `reset_at` is a Unix time in seconds."""
+
+    def __init__(self, reset_at):
+        super().__init__(f"Monthly quota used up until {reset_at}")
+        self.reset_at = reset_at
+
+
+def get(path, params=None, attempts=5):
+    """GET a path, waiting and retrying when that can help."""
+    for attempt in range(attempts):
+        try:
+            res = requests.get(
+                f"https://data.byul.ai{path}", headers=HEADERS, params=params, timeout=10
+            )
+        except requests.RequestException:
+            time.sleep(2**attempt)  # network error: 1, 2, 4, 8 seconds
+            continue
+
+        if res.ok:
+            return res.json()
+
+        problem = res.json() if "json" in res.headers.get("Content-Type", "") else {}
+        code = problem.get("code")
+
+        if code == "quota_exceeded":
+            raise QuotaExceeded(int(res.headers.get("X-Quota-Reset", 0)))
+        if code == "rate_limited" or res.status_code >= 500:
+            time.sleep(int(res.headers.get("Retry-After", 2**attempt)))
+            continue
+        # 400, 401, 403, 404: retrying returns the same answer
+        raise RuntimeError(f"{res.status_code} {code}: {problem.get('detail')}")
+
+    raise RuntimeError(f"Gave up after {attempts} attempts")
+
+
+page = get("/v1/news", {"min_importance": 7, "limit": 5})
+for article in page["data"]:
+    print(article["importance"], article["title"])
+```
+
+```javascript JavaScript
+// Node.js 18 or later. Save as retry.mjs
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+class QuotaExceeded extends Error {
+  /** `resetAt` is a Unix time in seconds. */
+  constructor(resetAt) {
+    super(`Monthly quota used up until ${resetAt}`);
+    this.resetAt = resetAt;
+  }
+}
+
+/** GET a path, waiting and retrying when that can help. */
+async function get(path, params = {}, attempts = 5) {
+  const url = `https://data.byul.ai${path}?${new URLSearchParams(params)}`;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      await sleep(2 ** attempt); // network error: 1, 2, 4, 8 seconds
+      continue;
+    }
+
+    if (res.ok) return res.json();
+
+    const problem = await res.json().catch(() => ({}));
+    if (problem.code === "quota_exceeded") {
+      throw new QuotaExceeded(Number(res.headers.get("X-Quota-Reset") ?? 0));
+    }
+    if (problem.code === "rate_limited" || res.status >= 500) {
+      await sleep(Number(res.headers.get("Retry-After") ?? 2 ** attempt));
+      continue;
+    }
+    // 400, 401, 403, 404: retrying returns the same answer
+    throw new Error(`${res.status} ${problem.code}: ${problem.detail}`);
+  }
+  throw new Error(`Gave up after ${attempts} attempts`);
+}
+
+const page = await get("/v1/news", { min_importance: 7, limit: 5 });
+for (const article of page.data) {
+  console.log(article.importance, article.title);
+}
+```
+</CodeGroup>
+
+<Warning>
+  Never retry a `401` in a loop. An IP address that gets 300 of them within a minute is blocked for 10 minutes, and its connections then fail without an answer.
+</Warning>
+
+## In MCP and WebSocket
+
+| | When you reach a limit |
+| --- | --- |
+| MCP | The tool returns an error with the reset time and tells the assistant to stop calling. The HTTP status is `200`, not `429`. Only tool calls count: connecting, listing tools and ping need a valid key but are not counted |
+| WebSocket | A new connection is refused with HTTP `429`. Messages you receive are never limited. See [If the connection is refused](/websocket#if-the-connection-is-refused) |

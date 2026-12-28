@@ -1,0 +1,137 @@
+---
+title: "관심 종목 따라가기"
+sidebarTitle: "관심 종목"
+description: "내 종목 목록의 뉴스와 내부자 거래를 종목별로 모아 봅니다."
+---
+
+이 스크립트는 종목 코드 목록을 받아, 종목마다 `GET https://data.byul.ai/v1/news`의 최근 뉴스와 `GET /v1/data/insider-trades`의 큰 내부자 거래를 출력합니다.
+
+**요금제: Dev 이상.** 종목 20개까지는 한 번 실행에 뉴스 요청 1~5회와 데이터 요청 1회를 씁니다. Dev는 최근 7일을 읽으므로 `HOURS`를 168까지 올릴 수 있습니다. Pro는 최근 365일을 읽습니다. Free에서 한 번 실행하면 출력 형식을 볼 수 있습니다. 다만 한 페이지가 5건이고 뉴스가 60분 이상 지난 것이며, 월 50회로는 정기적으로 돌릴 수 없습니다.
+
+## 스크립트
+
+`limit: 50`은 요금제 최대치로 낮춰 처리합니다.
+
+```python Python
+# pip install requests. watchlist.py로 저장
+import os
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+API = "https://data.byul.ai/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WATCHLIST = ["NVDA", "AMD", "TSLA", "AAPL", "005930.KS"]
+HOURS = 24
+MIN_IMPORTANCE = 5
+MAX_PAGES = 5  # 종목 20개 묶음마다. 한 페이지가 요청 한 번이다
+
+
+def get(path, params):
+    res = requests.get(f"{API}{path}", headers=HEADERS, params=params, timeout=10)
+    res.raise_for_status()
+    return res.json()
+
+
+def chunks(items, size=20):  # 요청 하나에 종목을 20개까지 넣는다
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+def news_by_symbol(symbols):
+    since = datetime.now(timezone.utc) - timedelta(hours=HOURS)
+    found = defaultdict(dict)
+    for group in chunks(symbols):
+        params = {
+            "symbols": ",".join(group),
+            "since": since.isoformat(timespec="seconds"),
+            "min_importance": MIN_IMPORTANCE,
+            "limit": 50,
+        }
+        for _ in range(MAX_PAGES):
+            page = get("/news", params)
+            for article in page["data"]:
+                for symbol in article["symbols"]:
+                    if symbol in group:
+                        found[symbol][article["id"]] = article
+            if not page["has_more"]:
+                break
+            params["before"] = page["next_cursor"]
+    return found
+
+
+def insider_trades(symbols):
+    rows = []  # 미국 주식만 있는 데이터라 다른 종목은 결과가 없다
+    for group in chunks(symbols):
+        rows += get("/data/insider-trades", {"symbols": ",".join(group), "limit": 50})["data"]
+    return rows
+
+
+news = news_by_symbol(WATCHLIST)
+trades = insider_trades(WATCHLIST)
+
+for symbol in WATCHLIST:
+    print(f"\n== {symbol}")
+    articles = sorted(news[symbol].values(), key=lambda a: a["created_at"], reverse=True)
+    for a in articles[:5]:
+        print(f"  {a['created_at'][:16]}  [{a['importance']}] {a['title']}")
+        print(f"      {a['source']['name']}  {a['url']}")
+    if not articles:
+        print(f"  No news with importance {MIN_IMPORTANCE}+ in the last {HOURS} hours")
+    for t in (t for t in trades if t["symbol"] == symbol):
+        plan = " (trading plan)" if t["planned"] else ""
+        print(f"  Insider {t['side']}: {t['insider']}, {t['role']}, traded {t['trade_date']}, filed {t['filed_date']}{plan}")
+
+if trades:
+    print("\nInsider trades: Source: U.S. Securities and Exchange Commission (SEC)")
+```
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+python watchlist.py
+```
+
+```text
+== NVDA
+  2026-12-26T00:06  [7] Example chipmaker raises full-year outlook
+      Example News  https://example.com/articles/1
+  Insider sell: DOE JANE, director, traded 2026-12-21, filed 2026-12-23 (trading plan)
+
+== AMD
+  No news with importance 5+ in the last 24 hours
+
+Insider trades: Source: U.S. Securities and Exchange Commission (SEC)
+```
+
+## 동작 방식
+
+1. `symbols`에는 요청마다 종목을 20개까지 넣습니다. 그중 하나라도 언급한 뉴스가 오므로, 스크립트는 뉴스를 그 뉴스가 언급한 관심 종목마다 넣습니다.
+2. 목록이 길면 20개씩 나눕니다. 묶음마다 요청이 적어도 1번, 많아야 `MAX_PAGES`번입니다. 최신순으로 오므로 상한에 걸리면 가장 오래된 뉴스가 빠집니다.
+3. [`insider-trades`](/ko/market-data#insider-trades)는 최근 약 30일의 큰 거래만, 미국 주식만 담고 있습니다. 결과가 비어 있으면 그런 거래가 공시되지 않았다는 뜻이지, 아무 일도 없었다는 뜻은 아닙니다.
+
+## 계속 따라가기
+
+관심 종목을 계속 따라가려면 이 스크립트 전체를 일정 간격으로 돌리지 말고 아래 방법 중 하나를 쓰세요.
+
+| 종목 수 | 방법 | 요금제 |
+| --- | --- | --- |
+| 20개까지 | `symbols=...`와 `after`로 [폴링](/ko/polling). 폴링마다 1회 | Dev는 5분마다, Pro는 1분마다 |
+| 20개 초과 | `symbols` 없이 폴링하고, `symbols`가 내 목록에 있는 뉴스만 남깁니다 | Dev는 5분마다, Pro는 1분마다 |
+| 1,000개까지, 들어오는 대로 | [WebSocket](/ko/websocket#구독하기). 구독 하나에 종목 100개, 연결 하나에 구독 10개. 메시지는 세지 않습니다 | Pro, Business |
+
+커서는 필터를 기억하지 않습니다. 종목 묶음마다 요청을 따로 보내 폴링한다면 묶음마다 커서를 따로 두세요.
+
+## 데이터 더하기
+
+[`institutional-trades`](/ko/market-data#institutional-trades)는 지난 분기에 어떤 대형 운용사가 보유를 바꿨는지, [`fails-to-deliver`](/ko/market-data#fails-to-deliver)는 결제 실패 잔량이 가장 많은 종목에 들어 있는지 보여 줍니다. 둘 다 `symbols`를 받습니다. 이 데이터는 늦게 나오고 일부만 담고 있습니다. 13F의 한 행은 두 분기 말을 비교한 것이며, 그 운용사가 지금 사거나 팔고 있다는 뜻이 아닙니다.
+
+```bash
+curl "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA,AMD&limit=50" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## 지켜야 할 것
+
+- 제목마다 `source.name`과 링크를 표시하고, 내부자 거래에는 SEC 출처 문구를 표시합니다. [출처와 이용 조건](/ko/sources-and-terms)을 보세요.
+- API에는 가격이 없습니다.

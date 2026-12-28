@@ -1,0 +1,215 @@
+---
+title: "호출 한도"
+description: "요금제별 한도, 호출로 세는 것, 사용량을 알려 주는 헤더, 두 가지 429, 올바르게 다시 요청하는 코드입니다."
+---
+
+계정에는 분당 호출 수와 월 호출 수, 두 가지 한도가 있습니다. 둘 다 HTTP `429`로 답하지만 `code`가 다릅니다. `rate_limited`는 기다렸다가 다시 요청하고, `quota_exceeded`는 멈춥니다.
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| 분당 호출 | 5 | 30 | 300 | 600 |
+| 월 호출 | 50 | 10,000 | 1,000,000 | 5,000,000 |
+| 한 번에 받는 뉴스나 행 | 5 | 20 | 50 | 50 |
+
+- 한도는 계정에 적용됩니다. 모든 키, 그리고 REST, MCP, WebSocket이 함께 씁니다.
+- 한도에 닿으면 초기화될 때까지 요청이 거부됩니다. 초과 요금은 없습니다.
+- `limit=50`도 `limit=1`도 1회이고, `If-None-Match`로 받은 `304`도 1회로 셉니다.
+- 1분은 최근 60초가 아니라 UTC 시계의 분 단위입니다. 매 분 0초에 다시 0부터 셉니다.
+- 한 달은 매달 1일이 아니라 계정마다 정해진 날짜에 시작하고, 연간 결제여도 매달 초기화됩니다. [사용량이 초기화되는 때](/ko/billing#사용량이-초기화되는-때)를 보세요.
+
+## 호출 수를 세는 방법
+
+REST 요청 한 번이나 MCP 도구 호출 한 번이 1회입니다. 뉴스나 행이 몇 건 오든 같습니다.
+
+| 요청 | 월 사용량 | 분당 한도 |
+| --- | --- | --- |
+| `GET /v1/news`, `GET /v1/news/{id}`, `GET /v1/data/{dataset}` | 1 | 1 |
+| MCP `get_latest_news`, `search_news`, `get_market_data` | 1 | 1 |
+| `GET /v1/usage`, `GET /v1/sources`, `GET /v1/removals`, `GET /v1/data` | 0 | 1 |
+| MCP `get_usage`, `list_datasets` | 0 | 1 |
+| MCP 연결, 도구 목록 조회, ping | 0 | 0 |
+| WebSocket 연결 시도 | 0 | 1 |
+| WebSocket 메시지 | 0 | 0 |
+
+| 응답 | 월 사용량에 들어가나요? |
+| --- | --- |
+| `200`, 그리고 `If-None-Match`를 보내 받은 `304` | 들어갑니다 |
+| `400`, `404`. `key_in_query`는 제외 | 들어갑니다 |
+| `401`, `429`, `500`, `503` | 들어가지 않습니다 |
+| 인자가 잘못됐거나, 없는 도구이거나, 커서가 잘못돼 거부된 MCP 도구 호출 | 들어가지 않습니다. 분당 한도에는 들어갑니다 |
+
+월 사용량이 0인 요청은 월 한도를 다 쓴 뒤에도 됩니다. 그래서 사용량은 언제든 확인할 수 있습니다.
+
+## 한도 확인하기
+
+올바른 키로 보낸 REST 요청의 응답에는 `429`를 포함해 항상 이 헤더가 있습니다.
+
+| 헤더 | 뜻 |
+| --- | --- |
+| `X-RateLimit-Limit` | 분당 허용 호출 수 |
+| `X-RateLimit-Remaining` | 이번 분에 남은 호출 수 |
+| `X-RateLimit-Reset` | 이번 분이 끝나는 시각. 초 단위 Unix 시각 |
+| `X-Quota-Limit` | 이번 월 사용 기간의 허용 호출 수 |
+| `X-Quota-Remaining` | 이번 월 사용 기간에 남은 호출 수 |
+| `X-Quota-Reset` | 월 사용 기간이 끝나는 시각. 초 단위 Unix 시각 |
+| `Retry-After` | `429`와 `503`에만. 기다릴 초 |
+| `X-Request-Id` | 이 요청의 id. 문의할 때 씁니다 |
+
+[`GET /v1/usage`](/ko/api-reference/account/get-usage)는 같은 숫자를 JSON으로 돌려주며 월 사용량을 쓰지 않습니다.
+
+```bash
+curl "https://data.byul.ai/v1/usage" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```json
+{
+  "data": {
+    "plan": "dev",
+    "minute": { "limit": 30, "remaining": 29, "reset_at": "2026-12-26T00:01:00.000Z" },
+    "month": { "limit": 10000, "used": 1204, "remaining": 8796, "reset_at": "2027-01-01T00:00:00.000Z" }
+  }
+}
+```
+
+`plan`은 `free`, `dev`, `pro`, `business` 중 하나입니다. 횟수는 정수이고 `reset_at`은 UTC 기준 RFC 3339 시각입니다.
+
+## 두 가지 429
+
+| | `rate_limited` | `quota_exceeded` |
+| --- | --- | --- |
+| 어떤 한도 | 분당 호출 수 | 월 호출 수 |
+| `Retry-After` | 이번 분이 끝날 때까지의 초. 최대 60 | 월 사용 기간이 끝날 때까지의 초. 며칠일 수 있습니다 |
+| 할 일 | 기다렸다가 같은 요청을 다시 보냅니다 | 멈춥니다. 초기화되거나 더 높은 요금제로 바꾸기 전에는 다시 보내도 소용없습니다 |
+| 풀리는 때 | `X-RateLimit-Reset` | `X-Quota-Reset` |
+
+```json
+{
+  "type": "https://docs.byul.ai/errors",
+  "title": "Too Many Requests",
+  "status": 429,
+  "code": "rate_limited",
+  "detail": "The per-minute request limit is reached. Wait `retry_after_seconds` seconds (same value as the Retry-After header), then retry.",
+  "retry_after_seconds": 21,
+  "request_id": "req_dcb91ca711554cc9b01edc9df7e6e636"
+}
+```
+
+`quota_exceeded`의 본문에는 `retry_after_seconds` 대신 월 한도가 초기화되는 시각인 `reset_at`이 있습니다. `429`는 월 사용량에 들어가지 않습니다.
+
+[IP별 한도](/ko/plans#ip별-한도)를 넘어도 `429` `rate_limited`와 `Retry-After`가 옵니다. 키를 확인하기 전에 나가는 응답이라 `X-RateLimit`, `X-Quota` 헤더는 없습니다. 처리는 같습니다. 기다렸다가 다시 보냅니다.
+
+## 올바르게 다시 요청하기
+
+`rate_limited`, `500`, `503`, 그리고 응답이 오지 않은 요청만 다시 보냅니다. `Retry-After`가 있으면 그만큼 기다리고, 없으면 실패할 때마다 더 오래 기다립니다. 나머지는 다시 보내지 않습니다. 요청, 키, 요금제를 바꾸기 전에는 답이 같습니다. 모든 요금제에서 됩니다.
+
+<CodeGroup>
+```python Python
+# pip install requests
+import os
+import time
+
+import requests
+
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+
+
+class QuotaExceeded(Exception):
+    """월 한도를 다 썼다. `reset_at`은 초 단위 Unix 시각이다."""
+
+    def __init__(self, reset_at):
+        super().__init__(f"Monthly quota used up until {reset_at}")
+        self.reset_at = reset_at
+
+
+def get(path, params=None, attempts=5):
+    """GET 요청을 보낸다. 기다리면 풀리는 오류일 때만 기다렸다 다시 보낸다."""
+    for attempt in range(attempts):
+        try:
+            res = requests.get(
+                f"https://data.byul.ai{path}", headers=HEADERS, params=params, timeout=10
+            )
+        except requests.RequestException:
+            time.sleep(2**attempt)  # 네트워크 오류: 1, 2, 4, 8초를 기다린다
+            continue
+
+        if res.ok:
+            return res.json()
+
+        problem = res.json() if "json" in res.headers.get("Content-Type", "") else {}
+        code = problem.get("code")
+
+        if code == "quota_exceeded":
+            raise QuotaExceeded(int(res.headers.get("X-Quota-Reset", 0)))
+        if code == "rate_limited" or res.status_code >= 500:
+            time.sleep(int(res.headers.get("Retry-After", 2**attempt)))
+            continue
+        # 400, 401, 403, 404: 다시 보내도 결과가 같다
+        raise RuntimeError(f"{res.status_code} {code}: {problem.get('detail')}")
+
+    raise RuntimeError(f"Gave up after {attempts} attempts")
+
+
+page = get("/v1/news", {"min_importance": 7, "limit": 5})
+for article in page["data"]:
+    print(article["importance"], article["title"])
+```
+
+```javascript JavaScript
+// Node.js 18 이상. retry.mjs로 저장
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+class QuotaExceeded extends Error {
+  /** `resetAt`은 초 단위 Unix 시각이다. */
+  constructor(resetAt) {
+    super(`Monthly quota used up until ${resetAt}`);
+    this.resetAt = resetAt;
+  }
+}
+
+/** GET 요청을 보낸다. 기다리면 풀리는 오류일 때만 기다렸다 다시 보낸다. */
+async function get(path, params = {}, attempts = 5) {
+  const url = `https://data.byul.ai${path}?${new URLSearchParams(params)}`;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      await sleep(2 ** attempt); // 네트워크 오류: 1, 2, 4, 8초를 기다린다
+      continue;
+    }
+
+    if (res.ok) return res.json();
+
+    const problem = await res.json().catch(() => ({}));
+    if (problem.code === "quota_exceeded") {
+      throw new QuotaExceeded(Number(res.headers.get("X-Quota-Reset") ?? 0));
+    }
+    if (problem.code === "rate_limited" || res.status >= 500) {
+      await sleep(Number(res.headers.get("Retry-After") ?? 2 ** attempt));
+      continue;
+    }
+    // 400, 401, 403, 404: 다시 보내도 결과가 같다
+    throw new Error(`${res.status} ${problem.code}: ${problem.detail}`);
+  }
+  throw new Error(`Gave up after ${attempts} attempts`);
+}
+
+const page = await get("/v1/news", { min_importance: 7, limit: 5 });
+for (const article of page.data) {
+  console.log(article.importance, article.title);
+}
+```
+</CodeGroup>
+
+<Warning>
+  `401`을 반복해서 보내면 안 됩니다. 한 IP가 1분 안에 300번 받으면 10분 동안 차단되고, 그동안은 응답 없이 연결이 실패합니다.
+</Warning>
+
+## MCP와 WebSocket에서
+
+| | 한도에 닿으면 |
+| --- | --- |
+| MCP | 도구가 초기화 시각과 함께 오류를 돌려주고, AI에게 더 부르지 말라고 알립니다. HTTP 상태는 `429`가 아니라 `200`입니다. 도구 호출만 셉니다. 연결, 도구 목록 조회, ping은 올바른 키가 필요하지만 세지 않습니다 |
+| WebSocket | 새 연결이 HTTP `429`로 거부됩니다. 받는 메시지에는 한도가 없습니다. [연결이 거부될 때](/ko/websocket#연결이-거부될-때)를 보세요 |

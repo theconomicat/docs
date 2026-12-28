@@ -1,34 +1,83 @@
 ---
-title: "Documentation"
-description: "Access real-time financial news data through our REST API and WebSocket connections. Perfect for developers building financial applications."
+title: "byul.ai Developer API"
+sidebarTitle: "Introduction"
+description: "Market news headlines with importance scores, sentiment and ticker symbols, plus public financial data, over REST, MCP and WebSocket."
 ---
 
-## Quick Start
+Market news headlines and six public financial datasets, as JSON. One API key works for all three interfaces.
 
-<Columns cols={2}>
-  <Card
-    title="REST API"
-    icon="globe"
-    href="/rest-api/quickstart"
-  >
-    HTTP-based API for flexible news data access
-  </Card>
-  <Card
-    title="WebSocket"
-    icon="satellite-dish"
-    href="/websocket/quickstart"
-  >
-    Real-time streaming updates (Pro+ plans)
-  </Card>
-</Columns>
+| | REST | MCP | WebSocket |
+| --- | --- | --- | --- |
+| Address | `https://data.byul.ai/v1` | `https://data.byul.ai/mcp` | `wss://data.byul.ai/v1/stream` |
+| Key | Header `Authorization: Bearer YOUR_API_KEY` | The same header | The same header, or an `auth` message |
+| Data | News and market data | News and market data | News |
+| Plans | All | All | Pro and Business |
+| Guide | [Quickstart](/quickstart) | [Connect over MCP](/mcp-server) | [Stream over WebSocket](/websocket) |
 
-## Documentation
+```bash
+curl "https://data.byul.ai/v1/news?symbols=NVDA&min_importance=7&limit=1" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
 
-<CardGroup cols={2}>
-<Card title="REST API" href="/rest-api/quickstart">
-Get started with HTTP-based API integration
-</Card>
-<Card title="WebSocket" href="/websocket/quickstart">  
-Real-time streaming for Pro+ plans
-</Card>
-</CardGroup>
+```json
+{
+  "data": [
+    {
+      "id": "694dd1c5a1b2c3d4e5f60719",
+      "title": "Example chipmaker raises full-year outlook",
+      "title_ko": null,
+      "title_ja": null,
+      "key_points": null,
+      "importance": 7,
+      "sentiment": "positive",
+      "symbols": ["NVDA"],
+      "category": "global",
+      "breaking": false,
+      "source": { "id": "example-news", "name": "Example News", "domain": "example.com" },
+      "url": "https://example.com/articles/1",
+      "published_at": "2026-12-26T00:05:00.000Z",
+      "created_at": "2026-12-26T00:05:12.000Z"
+    }
+  ],
+  "next_cursor": "Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTk",
+  "latest_cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTk",
+  "has_more": true
+}
+```
+
+Create a key in the [developer dashboard](https://www.byul.ai/developers/dashboard). The Free plan needs no card.
+
+## What you get
+
+- **News.** Headline, source name, link, importance score from 0 to 10, sentiment, ticker symbols, category and a breaking flag. Korean and Japanese headlines and key points exist only for sources that allow them and are `null` otherwise. World news starts on November 13, 2025 and Korean news on June 10, 2026. See [The news object](/news-object).
+- **Market data.** Six datasets from public filings and official statistics: 13F portfolio changes, insider trades, fails-to-deliver, US Treasury auctions, money market fund assets and the Crypto Fear & Greed Index. Each is the latest snapshot only, delayed and partial. See [Market data](/market-data).
+
+Not included: article bodies, prices or charts, keyword search and an official SDK. Scores and sentiment are automated labels, not investment advice. The full list is in [Coverage](/coverage#what-the-api-does-not-have).
+
+## Plans
+
+Free is for checking the connection and the response format: 50 requests a month, 5 articles per request and news delayed by 60 minutes. Dev is $19 a month or $190 a year, and Pro is $99 a month or $990 a year. A program that polls every minute or streams needs Pro. See [Plans and limits](/plans).
+
+## Pages
+
+| Page | What it covers |
+| --- | --- |
+| [Quickstart](/quickstart) | Key, first request, response format |
+| [Authentication](/authentication) | How to send the key, what the server rejects, rotation |
+| [Coverage](/coverage) | What data exists, since when, and what is missing |
+| [The news object](/news-object) | Every article field with type and null rule |
+| [Filter news](/filtering), [Pagination](/pagination) | The parameters and cursors of `GET /v1/news` |
+| [Poll for new articles](/polling) | A loop that receives only what is new |
+| [Stream over WebSocket](/websocket) | Protocol, reconnect, close codes |
+| [Market data](/market-data) | The six datasets and their fields |
+| [Build with an AI agent](/ai-agents), [Agent skill](/agent-skill) | A prompt and a skill that let a coding agent implement the API |
+| [Connect over MCP](/mcp-server) | Claude Code, Codex, Cursor, VS Code and Claude |
+| [Rate limits](/rate-limits), [Errors](/errors) | What counts, headers, every error code, retry code |
+| [Plans and limits](/plans), [Billing](/billing) | Limits, prices, yearly billing, refunds |
+| [Sources and terms](/sources-and-terms) | Attribution, redistribution, deleting withdrawn articles |
+| [Docs for agents](/docs-for-agents) | llms.txt, Markdown pages, the docs search MCP server |
+| [API reference](/api-reference/news/list-news) | Every endpoint, parameter and field |
+
+Recipes are complete programs: [Slack alerts](/recipes/slack-alerts), [daily digest](/recipes/daily-digest), [watchlist](/recipes/watchlist), [AI agent tool](/recipes/ai-agent) and [realtime to database](/recipes/realtime-to-database).
+
+Before you show headlines to anyone, read [Sources and terms](/sources-and-terms). A ChatGPT connection is planned and has no release date.

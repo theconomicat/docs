@@ -1,80 +1,156 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get a key, make a first request and read the response."
 ---
 
-## Get started in three steps
+The request is `GET https://data.byul.ai/v1/news` with the header `Authorization: Bearer YOUR_API_KEY`. Every example in these docs reads the key from the environment variable `BYUL_API_KEY`.
 
-Get your documentation site running locally and make your first customization.
+If you use an AI coding tool, paste the prompt from [Build with an AI agent](/ai-agents) instead of following the steps by hand.
 
-### Step 1: Set up your local environment
+## 1. Get a key
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+Sign in to the [developer dashboard](https://www.byul.ai/developers/dashboard) with Google or Apple and create a key. The Free plan needs no card. A key starts with `byul_live_`, is 51 characters long and is shown in full only once.
 
-### Step 2: Deploy your changes
+<CodeGroup>
+```bash macOS and Linux
+export BYUL_API_KEY="YOUR_API_KEY"
+```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+```powershell Windows PowerShell
+$env:BYUL_API_KEY = "YOUR_API_KEY"
+```
+</CodeGroup>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+## 2. Request the latest news
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/news?limit=3" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
 
-### Step 3: Go live
+```python Python
+# pip install requests
+import os
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+import requests
 
-## Next steps
+res = requests.get(
+    "https://data.byul.ai/v1/news",
+    headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+    params={"limit": 3},
+    timeout=10,
+)
+res.raise_for_status()
 
-Now that you have your docs running, explore these key features:
+for article in res.json()["data"]:
+    print(article["importance"], article["title"])
+    print(article["source"]["name"], article["url"])
+```
 
-<CardGroup cols={2}>
+```javascript JavaScript
+// Node.js 18 or later. Save as news.mjs and run: node news.mjs
+const res = await fetch("https://data.byul.ai/v1/news?limit=3", {
+  headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` },
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+const { data } = await res.json();
+for (const article of data) {
+  console.log(article.importance, article.title);
+  console.log(article.source.name, article.url);
+}
+```
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+```powershell PowerShell
+curl.exe "https://data.byul.ai/v1/news?limit=3" -H "Authorization: Bearer $env:BYUL_API_KEY"
+```
+</CodeGroup>
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+## 3. Read the response
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+```json
+{
+  "data": [
+    {
+      "id": "694dd1c5a1b2c3d4e5f60718",
+      "title": "Example central bank holds rates steady",
+      "title_ko": "예시 중앙은행, 금리 동결",
+      "title_ja": "例示中央銀行、金利を据え置き",
+      "key_points": {
+        "en": ["The policy rate stays unchanged."],
+        "ko": ["정책금리를 그대로 유지했다."],
+        "ja": ["政策金利を据え置いた。"]
+      },
+      "importance": 9,
+      "sentiment": "neutral",
+      "symbols": ["SPY"],
+      "category": "global",
+      "breaking": true,
+      "source": { "id": "byul-live", "name": "byul.ai", "domain": "byul.ai" },
+      "url": "https://byul.ai/news",
+      "published_at": "2026-12-26T00:06:00.000Z",
+      "created_at": "2026-12-26T00:06:29.000Z"
+    }
+  ],
+  "next_cursor": "Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "latest_cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "has_more": true
+}
+```
 
-</CardGroup>
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `data` | array | Articles, newest first. [The news object](/news-object) describes every field |
+| `data[].title`, `data[].source.name`, `data[].url` | string | Headline, source name and link. Show all three together |
+| `data[].importance` | number or `null` | 0 to 10. `null` until the article is scored |
+| `data[].created_at` | string | When byul.ai received the article, in UTC |
+| `next_cursor` | string or `null` | Send it as `before` to get older articles |
+| `latest_cursor` | string | Send it as `after` to get articles that arrive later |
+| `has_more` | boolean | `true` if older articles are left |
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+Parameters such as `symbols=NVDA,TSLA` and `min_importance=7` narrow the result. [Filter news](/filtering) lists all of them.
+
+## What the Free plan returns
+
+Free is for checking the connection and the response format.
+
+- 50 requests a month and 5 a minute. `400` and `404` responses count toward the 50. `GET /v1/usage` does not.
+- At most 5 articles per request. A higher `limit` is lowered to 5.
+- The newest article is at least 60 minutes old, and only the last 24 hours can be read.
+
+A program that keeps running needs a paid plan. See [Plans and limits](/plans).
+
+## If it did not work
+
+Every error is JSON with a stable `code`. [Errors](/errors) lists all of them.
+
+| Status and `code` | Reason | Fix |
+| --- | --- | --- |
+| `401` `invalid_key` | The key is missing or wrong | The header must be `Authorization: Bearer byul_live_...` |
+| `400` `key_in_query` | The key is in the URL | Send it in the header and create a new key |
+| `400` `invalid_parameter` | A parameter name or value is wrong. Unknown parameters are errors | `parameter` names it and `detail` says what is allowed |
+| `429` `rate_limited` | More than 5 requests in a minute on Free | Wait for the seconds in `Retry-After` |
+| `429` `quota_exceeded` | The monthly quota is used up | Wait for the reset in `X-Quota-Reset`, or move to a higher plan |
+| `200` with an empty `data` | No article matches within your plan's history | Remove filters. Free reads the last 24 hours |
+
+## Check your usage
+
+`GET /v1/usage` does not use the monthly quota. Every response also carries the same numbers in headers such as `X-RateLimit-Remaining` and `X-Quota-Remaining`. See [Rate limits](/rate-limits).
+
+```bash
+curl "https://data.byul.ai/v1/usage" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```json
+{
+  "data": {
+    "plan": "free",
+    "minute": { "limit": 5, "remaining": 4, "reset_at": "2026-12-26T00:01:00.000Z" },
+    "month": { "limit": 50, "used": 4, "remaining": 46, "reset_at": "2027-01-20T08:30:00.000Z" }
+  }
+}
+```
+
+Next: [Build with an AI agent](/ai-agents), [Poll for new articles](/polling), [Stream over WebSocket](/websocket), [Connect over MCP](/mcp-server) or [Market data](/market-data). Before you show headlines to anyone, read [Sources and terms](/sources-and-terms).

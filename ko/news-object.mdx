@@ -1,0 +1,107 @@
+---
+title: "뉴스 객체"
+description: "뉴스 한 건의 모든 필드입니다. 타입, null일 수 있는지, 뜻을 정리했습니다."
+---
+
+REST, WebSocket, MCP는 모두 같은 뉴스를 돌려줍니다. REST에서는 `GET https://data.byul.ai/v1/news`의 `data` 안 항목과 `GET /v1/news/{id}`의 `data`입니다. WebSocket에서는 `news.created`와 `news.updated`의 `data`입니다.
+
+```json
+{
+  "id": "694dd1c5a1b2c3d4e5f60718",
+  "title": "Example central bank holds rates steady",
+  "title_ko": "예시 중앙은행, 금리 동결",
+  "title_ja": "例示中央銀行、金利を据え置き",
+  "key_points": {
+    "en": ["The policy rate stays unchanged."],
+    "ko": ["정책금리를 그대로 유지했다."],
+    "ja": ["政策金利を据え置いた。"]
+  },
+  "importance": 9,
+  "sentiment": "neutral",
+  "symbols": ["SPY"],
+  "category": "global",
+  "breaking": true,
+  "source": { "id": "byul-live", "name": "byul.ai", "domain": "byul.ai" },
+  "url": "https://byul.ai/news",
+  "published_at": "2026-12-26T00:06:00.000Z",
+  "created_at": "2026-12-26T00:06:29.000Z"
+}
+```
+
+모든 필드는 항상 들어 있습니다. 값이 없으면 `null`이나 빈 배열이 오고, 필드가 빠지지는 않습니다. 새 필드는 언제든 추가될 수 있으니 모르는 필드는 무시하세요.
+
+## 필드
+
+| 필드 | 타입 | null | 뜻 |
+| --- | --- | --- | --- |
+| `id` | 문자열 | 아님 | 바뀌지 않는 뉴스 id. 16진수 24자입니다. 중복을 거르거나 [`GET /v1/news/{id}`](/ko/api-reference/news/get-news)를 부를 때 씁니다 |
+| `title` | 문자열 | 아님 | 원문 언어 그대로의 제목. 최대 300자입니다 |
+| `title_ko` | 문자열 또는 `null` | 가능 | 한국어 제목. 번역을 허용하지 않는 출처이거나 아직 번역이 없으면 `null`입니다 |
+| `title_ja` | 문자열 또는 `null` | 가능 | 일본어 제목. `title_ko`와 규칙이 같습니다 |
+| `key_points` | 객체 또는 `null` | 가능 | `en`, `ko`, `ja`별 짧은 요점. 제목만 제공하는 출처는 `null`입니다. [요점](#요점)을 보세요 |
+| `importance` | 숫자 또는 `null` | 가능 | byul.ai가 매긴 0부터 10까지의 중요도. 높을수록 중요합니다. 아직 매기지 않았으면 `null`입니다 |
+| `sentiment` | 문자열 또는 `null` | 가능 | byul.ai가 붙인 `positive`, `negative`, `neutral` 중 하나 |
+| `symbols` | 문자열 배열 | 아님. `[]`일 수 있음 | 관련 종목 코드. 대문자입니다. 한국 종목은 `005930.KS` 형태입니다 |
+| `category` | 문자열 또는 `null` | 가능 | 보통 `global`, `crypto`, `korea` 중 하나입니다 |
+| `breaking` | 불리언 | 아님 | 속보이면 `true`입니다 |
+| `source` | 객체 | 아님 | `id`, `name`, `domain`. 모두 문자열입니다. [출처](#출처)를 보세요 |
+| `url` | 문자열 | 아님 | 제목과 함께 표시할 링크 |
+| `published_at` | 문자열 또는 `null` | 가능 | 출처가 발행한 시각. 밀리초까지 있는 UTC 기준 RFC 3339 문자열입니다 |
+| `created_at` | 문자열 또는 `null` | 스키마에서만 | byul.ai가 받은 시각. 형식은 같습니다. 서버는 돌려주는 모든 뉴스에 이 값을 넣습니다 |
+
+## 요점
+
+`key_points`가 `null`이 아니면 `en`, `ko`, `ja` 세 키가 항상 있습니다. 각각 문자열이 최대 2개인 배열이고, 문자열 하나는 최대 200자입니다. 배열은 비어 있을 수 있습니다.
+
+```json
+{ "en": ["Guidance was raised.", "Demand stays strong."], "ko": ["전망을 올렸다."], "ja": [] }
+```
+
+번역 제목과 요점이 있는지는 출처에 따라 다릅니다. [`GET /v1/sources`](/ko/api-reference/compliance/list-sources)의 `fields`에 출처마다 주는 것이 나옵니다.
+
+| `fields`의 값 | 그 출처가 주는 것 |
+| --- | --- |
+| `title` | `title` |
+| `title_translations` | `title_ko`, `title_ja` |
+| `key_points` | `key_points` |
+
+대부분의 출처는 `title`만 있습니다. 이런 출처의 뉴스는 `title_ko`, `title_ja`, `key_points`가 항상 `null`입니다.
+
+## 출처
+
+| 종류 | `source.id` | `source.name` | `url` |
+| --- | --- | --- | --- |
+| 매체 | 매체 id. 예: `cnbc` | 매체 이름. 예: `CNBC` | 매체 사이트의 기사 |
+| X 게시물 | `x` | 계정. 예: `@name (X)` | 그 게시물 |
+| byul.ai | `byul-live` | `byul.ai` | `https://byul.ai/news` |
+
+`source.id`는 [`source` 필터](/ko/filtering#출처)에 쓰는 값이고, `source.domain`은 출처의 도메인입니다. byul.ai 속보에는 제휴사에서 받은 피드가 포함됩니다.
+
+제목을 보여 주는 곳에는 `source.name`을 표시하고 `url`로 연결하세요. [출처와 이용 조건](/ko/sources-and-terms#출처와-링크-표시하기)을 보세요.
+
+## 두 가지 시각
+
+| 필드 | 기준 시계 | 쓰이는 곳 |
+| --- | --- | --- |
+| `published_at` | 출처 | 화면 표시. `null`이거나 정확하지 않을 수 있습니다 |
+| `created_at` | byul.ai | `since`, `until` 필터, 요금제의 과거 뉴스 범위, Free의 60분 지연 |
+
+정렬과 필터는 `created_at`으로 하세요. 화면에는 `published_at`이 있으면 그것을 쓰고 없으면 `created_at`을 쓰세요.
+
+## 나중에 바뀔 수 있는 것
+
+| 바뀌는 것 | REST | WebSocket |
+| --- | --- | --- |
+| 최근 뉴스에 `importance`가 붙거나 올라감 | [`after` 결과](/ko/polling#놓칠-수-있는-경우)에 한 번 더 나옵니다 | `news.updated`. `min_importance`를 이제야 넘었다면 `news.created` |
+| `title_ko`, `title_ja`, `key_points`가 추가됨 | 다음에 그 뉴스를 읽을 때 보입니다. 다시 보내 주지는 않습니다 | 메시지가 없습니다 |
+| 뉴스가 내려감 | 결과에서 사라지고 [`GET /v1/removals`](/ko/api-reference/compliance/list-removals)에 id가 나옵니다 | `news.removed` |
+
+뉴스를 저장한다면 `id`로 저장하고 덮어쓰세요. 내려간 뉴스는 24시간 안에 지워야 합니다. [내려간 뉴스는 24시간 안에 삭제하기](/ko/sources-and-terms#내려간-뉴스는-24시간-안에-삭제하기)를 보세요.
+
+## 뉴스에 없는 것
+
+기사 본문, 기자 이름, 이미지, 숫자로 된 감성 점수, 가격은 없습니다. `importance`와 `sentiment`는 자동으로 붙인 값이며 틀릴 수 있습니다.
+
+## MCP에서 보이는 뉴스
+
+MCP 도구는 더 짧은 형태로 돌려줍니다. `title_ja`가 없고 `key_points`는 한 언어의 배열입니다. 나머지는 같습니다. [MCP 연결](/ko/mcp-server)을 보세요.

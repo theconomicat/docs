@@ -1,0 +1,251 @@
+---
+title: "Market data"
+description: "Six datasets from public filings and official statistics, over REST and MCP."
+---
+
+`GET https://data.byul.ai/v1/data/{dataset}` with the header `Authorization: Bearer YOUR_API_KEY` returns the latest snapshot of one dataset. All six are on every plan. One request returns at most 50 rows on Pro and Business, 20 on Dev and 5 on Free.
+
+<Warning>
+  This data is delayed and partial. It shows what was reported for a past date, not what anyone is trading now. It is not investment advice.
+</Warning>
+
+| `{dataset}` | What it is | Source publishes | `symbols` filter |
+| --- | --- | --- | --- |
+| [`institutional-trades`](#institutional-trades) | Changes in the reported US stock positions of selected large managers (Form 13F) | Quarterly, up to 45 days after the quarter ends | Yes |
+| [`insider-trades`](#insider-trades) | Larger trades reported by company insiders (Form 4) | Every few hours on business days. A trade is usually reported up to two business days after it happened | Yes |
+| [`fails-to-deliver`](#fails-to-deliver) | Shares not delivered by the settlement date | Twice a month, about two weeks or more after the settlement date | Yes |
+| [`treasury-auctions`](#treasury-auctions) | Results of US Treasury note and bond auctions | After each auction | No |
+| [`money-market-funds`](#money-market-funds) | Total assets of US money market funds | Monthly, about a month late | No |
+| [`crypto-fear-greed`](#crypto-fear-greed) | Daily sentiment index for the crypto market | Daily | No |
+
+There are no prices, no dollar values of trades, no CUSIPs and no share counts of 13F and Form 4 trades.
+
+## Get a dataset over REST
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA&limit=5" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+res = requests.get(
+    "https://data.byul.ai/v1/data/institutional-trades",
+    headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+    params={"symbols": "NVDA", "limit": 5},
+    timeout=10,
+)
+res.raise_for_status()
+page = res.json()
+
+print("As of", page["as_of"], "|", page["dataset"]["source"]["attribution"])
+for row in page["data"]:
+    print(row["manager"], row["change"], row["symbol"], "in", row["quarter"])
+```
+
+```javascript JavaScript
+// Node.js 18 or later. Save as data.mjs
+const res = await fetch(
+  "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA&limit=5",
+  { headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` } },
+);
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+const page = await res.json();
+
+console.log("As of", page.as_of, "|", page.dataset.source.attribution);
+for (const row of page.data) {
+  console.log(row.manager, row.change, row.symbol, "in", row.quarter);
+}
+```
+</CodeGroup>
+
+```json
+{
+  "data": [
+    {
+      "symbol": "NVDA",
+      "manager": "EXAMPLE CAPITAL LLC",
+      "manager_cik": "1234567",
+      "change": "reduced",
+      "weight_change_pp": -2.1,
+      "quarter": "2026Q3",
+      "period_end": "2026-09-30",
+      "filed_date": "2026-11-13"
+    }
+  ],
+  "dataset": {
+    "id": "institutional-trades",
+    "name": "Institutional portfolio changes (Form 13F)",
+    "description": "How selected institutional managers changed their reported US stock positions between two quarter ends.",
+    "source": {
+      "name": "U.S. Securities and Exchange Commission",
+      "url": "https://www.sec.gov/search-filings",
+      "attribution": "Source: U.S. Securities and Exchange Commission (SEC)"
+    },
+    "update_frequency": "Quarterly. Filings are due 45 days after the quarter ends."
+  },
+  "as_of": "2026-09-30",
+  "collected_at": "2026-12-26T09:15:00.000Z",
+  "has_more": false
+}
+```
+
+The values in the examples on this page are made up, and the real `description` is longer.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `data` | array | The rows. Their fields depend on the dataset. See [What each dataset covers](#what-each-dataset-covers) and the [API reference](/api-reference/data/get-dataset) |
+| `dataset` | object | `id`, `name`, `description`, `update_frequency` and `source` with `name`, `url` and `attribution` |
+| `as_of` | string or `null` | The date the data refers to, not today. Show it with the values |
+| `collected_at` | string or `null` | When byul.ai last received the data |
+| `has_more` | boolean | `true` if more rows match than were returned |
+
+### Parameters
+
+| Parameter | Value |
+| --- | --- |
+| `symbols` | Up to 20 US tickers, separated by commas. Only for `institutional-trades`, `insider-trades` and `fails-to-deliver`. Other datasets return `400`. `BRK.B`, `BRK-B` and `BRKB` find the same stock |
+| `limit` | 1 to 50, 20 by default. A value above your plan's maximum is lowered to it: 5 on Free, 20 on Dev, 50 on Pro and Business |
+
+- There is no paging. If `has_more` is `true`, raise `limit` or use `symbols`.
+- An empty result means the symbol is not in this limited dataset. It does not mean that nothing happened.
+
+### Updates and requests
+
+- You cannot ask for an earlier version of a dataset.
+- byul.ai checks for a new snapshot at most once a minute, and a response can be cached for 60 seconds, so asking more often does not help.
+- If an update is late, you get the last good copy for up to 24 hours. After that the answer is `503`.
+- `GET /v1/data/{dataset}` counts as 1 request. [`GET /v1/data`](/api-reference/data/list-datasets), which lists the id, description, update frequency and source of each dataset, does not use the monthly quota.
+
+```bash
+curl "https://data.byul.ai/v1/data" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## Use it over MCP
+
+Over [MCP](/mcp-server), `list_datasets` lists the datasets and `get_market_data` reads one. `symbols` is an array there. Large results are shortened and `truncated` is set to `true`.
+
+```json
+{
+  "name": "get_market_data",
+  "arguments": { "dataset": "institutional-trades", "symbols": ["NVDA"] }
+}
+```
+
+## Show the source
+
+Wherever you show a value, show the text in `dataset.source.attribution`:
+
+| Dataset | Text to show |
+| --- | --- |
+| `institutional-trades`, `insider-trades`, `fails-to-deliver` | `Source: U.S. Securities and Exchange Commission (SEC)` |
+| `treasury-auctions` | `Source: U.S. Department of the Treasury` |
+| `money-market-funds` | `Source: Office of Financial Research (OFR)` |
+| `crypto-fear-greed` | `Source: alternative.me`, right next to the value |
+
+These organizations do not endorse byul.ai or your product. The [other terms](/sources-and-terms) apply to this data too.
+
+## What each dataset covers
+
+### institutional-trades
+
+Large investment managers report their US stock positions to the SEC once a quarter on Form 13F. Each row compares two quarter ends for one manager and one stock. The response example in [Get a dataset over REST](#get-a-dataset-over-rest) shows a row.
+
+- A snapshot is one quarter. Managers may have traded again since, so a row does not mean that the manager is buying or selling now.
+- Only selected managers are covered: up to 30, with at most the 12 largest changes of each.
+- Changes smaller than 5% of the shares held are left out. Options are left out.
+- `change` is `new`, `increased`, `reduced` or `exited`, based on the number of shares.
+- `weight_change_pp` is byul.ai's estimate of how much the change moved the manager's reported portfolio, in percentage points.
+- `manager_cik` is the SEC number of the manager. Use it to find the original filing.
+
+### insider-trades
+
+Company officers, directors and owners of more than 10% report their trades to the SEC on Form 4. Each row is one purchase or sale on the open market that already happened.
+
+- It covers filings from about the last 30 days, 120 rows at most, latest filing first.
+- Only larger trades are included: purchases of $100,000 or more, and sales of $1,000,000 or more. Sales outside a trading plan are also included when they are at least 10% of the holding and $100,000.
+- `trade_date` is when the trade happened. `filed_date` is when it was reported.
+- `planned` is `true` if the filing mentions a trading plan set up in advance (Rule 10b5-1).
+- `accession_number` is the SEC number of the filing.
+
+```json
+{
+  "id": "0001234567-26-000123:0",
+  "symbol": "XYZ",
+  "insider": "DOE JANE",
+  "role": "director",
+  "side": "sell",
+  "planned": true,
+  "trade_date": "2026-12-21",
+  "filed_date": "2026-12-23",
+  "accession_number": "0001234567-26-000123"
+}
+```
+
+### fails-to-deliver
+
+Shares that had not been delivered as of the settlement date, from files the SEC publishes twice a month.
+
+- It covers only the 30 symbols with the largest balance on the latest date.
+- Each `quantity` is the total still undelivered on that date, not the new fails of that day. Never add dates together.
+- `history` holds earlier dates. A missing date means there was no record, not zero.
+- A fail is not proof of short selling.
+
+```json
+{
+  "symbol": "XYZ",
+  "company_name": "EXAMPLE CORP COM",
+  "settlement_date": "2026-12-14",
+  "quantity": 1520340,
+  "history": [
+    { "settlement_date": "2026-12-14", "quantity": 1520340 },
+    { "settlement_date": "2026-12-11", "quantity": 1498221 }
+  ]
+}
+```
+
+### treasury-auctions
+
+Results of 2, 5, 7, 10, 20 and 30-year auctions, up to the 12 latest for each term. Bills, TIPS and floating rate notes are not included.
+
+- `high_yield_pct` is the highest accepted yield, in percent.
+- `bid_to_cover` is the amount of bids divided by the amount accepted.
+- The three `_pct` bidder fields show how the award was split between bidder groups.
+
+```json
+{
+  "term_years": 10,
+  "security_type": "note",
+  "auction_date": "2026-12-10",
+  "issue_date": "2026-12-15",
+  "reopening": true,
+  "high_yield_pct": 4.52,
+  "bid_to_cover": 2.58,
+  "direct_bidders_pct": 21.4,
+  "indirect_bidders_pct": 67.9,
+  "primary_dealers_pct": 10.7,
+  "offering_amount_billion_usd": 39
+}
+```
+
+### money-market-funds
+
+Total assets of US money market funds at each month end, for up to 24 months. The unit is millions of US dollars.
+
+```json
+{ "month": "2026-11", "assets_million_usd": 8629448 }
+```
+
+### crypto-fear-greed
+
+A daily index from 0 (extreme fear) to 100 (extreme greed), published by alternative.me. Past days are included when they are available, so the number of days can change and some dates can be missing.
+
+```json
+{ "date": "2026-12-26", "value": 15, "classification": "extreme_fear" }
+```

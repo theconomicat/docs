@@ -1,0 +1,356 @@
+---
+title: "Save news to a database"
+sidebarTitle: "Realtime to database"
+description: "Keep your own copy of the news in SQLite, updated as articles arrive, and delete what is withdrawn."
+---
+
+This recipe keeps a local SQLite database in step with byul.ai news. It has two versions that share the same storage code:
+
+| Version | Source | Plan | New articles arrive |
+| --- | --- | --- | --- |
+| [WebSocket](#version-1-websocket) | `wss://data.byul.ai/v1/stream` | Pro and Business | As byul.ai receives them. Messages are not counted |
+| [Polling](#version-2-polling) | `GET https://data.byul.ai/v1/news` | Pro with `INTERVAL = 60`, Dev with `INTERVAL = 300` | Once per interval. Each poll is one request |
+
+Both send the header `Authorization: Bearer YOUR_API_KEY`, overwrite an article when it changes, continue after a restart and delete withdrawn articles. Free has 50 requests a month and cannot keep a copy up to date.
+
+## The storage code
+
+Save this as `news_db.py`. Both versions import it.
+
+```python news_db.py
+# pip install requests
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+
+import requests
+
+API = "https://data.byul.ai/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+
+db = sqlite3.connect("news.db")
+db.executescript(
+    """
+    CREATE TABLE IF NOT EXISTS articles (
+        id TEXT PRIMARY KEY,
+        created_at TEXT,
+        published_at TEXT,
+        title TEXT NOT NULL,
+        title_ko TEXT,
+        importance REAL,
+        sentiment TEXT,
+        category TEXT,
+        breaking INTEGER NOT NULL,
+        source_id TEXT NOT NULL,
+        source_name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        symbols TEXT NOT NULL,  -- JSON array
+        raw TEXT NOT NULL       -- the whole article, so new fields are not lost
+    );
+    CREATE INDEX IF NOT EXISTS articles_created_at ON articles (created_at);
+    CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, value TEXT);
+    """
+)
+
+
+def save(article):
+    """Insert the article, or overwrite it if the id is already stored."""
+    db.execute(
+        "INSERT OR REPLACE INTO articles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            article["id"],
+            article["created_at"],
+            article["published_at"],
+            article["title"],
+            article["title_ko"],
+            article["importance"],
+            article["sentiment"],
+            article["category"],
+            int(article["breaking"]),
+            article["source"]["id"],
+            article["source"]["name"],
+            article["url"],
+            json.dumps(article["symbols"]),
+            json.dumps(article, ensure_ascii=False),
+        ),
+    )
+    db.commit()
+
+
+def remove(ids):
+    db.executemany("DELETE FROM articles WHERE id = ?", [(i,) for i in ids])
+    db.commit()
+
+
+def get_state(name):
+    row = db.execute("SELECT value FROM state WHERE name = ?", (name,)).fetchone()
+    return row[0] if row else None
+
+
+def set_state(name, value):
+    db.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (name, value))
+    db.commit()
+
+
+def apply_removals():
+    """Delete withdrawn articles. Does not use the monthly quota."""
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    since = get_state("removals_checked")
+    res = requests.get(
+        f"{API}/removals",
+        headers=HEADERS,
+        params={"since": since} if since else None,
+        timeout=10,
+    )
+    res.raise_for_status()
+    remove([item["id"] for item in res.json()["data"]])
+    set_state("removals_checked", started)
+```
+
+## Version 1: WebSocket
+
+Needs Pro or Business. [Stream over WebSocket](/websocket) describes the protocol.
+
+```python stream_to_db.py
+# Python 3.11 or later. pip install websockets requests
+import asyncio
+import json
+
+import requests
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from news_db import API, HEADERS, apply_removals, get_state, remove, save, set_state
+
+# What to store. For example {"min_importance": 5} or {"symbols": ["NVDA", "TSLA"]}
+FILTER = {}
+
+
+def rest_params(extra):
+    """The same filter for REST, where lists are comma-separated."""
+    params = {k: ",".join(v) if isinstance(v, list) else v for k, v in FILTER.items()}
+    return {k: str(v).lower() if isinstance(v, bool) else v for k, v in {**params, **extra}.items()}
+
+
+async def catch_up(after):
+    """Read what the stream could not resend. The position survives a restart."""
+    while True:
+        set_state("gap_cursor", after)
+        try:
+            res = await asyncio.to_thread(
+                requests.get,
+                f"{API}/news",
+                headers=HEADERS,
+                params=rest_params({"limit": 50, "after": after}),
+                timeout=10,
+            )
+        except requests.RequestException:
+            await asyncio.sleep(5)
+            continue
+        body = res.json()
+        if res.ok:
+            for article in body["data"]:
+                save(article)
+            after = body["latest_cursor"]
+            if not body["has_more"]:
+                set_state("gap_cursor", None)
+                return
+        elif body["code"] == "rate_limited" or res.status_code >= 500:
+            await asyncio.sleep(int(res.headers.get("Retry-After", 5)))
+        else:
+            print(f"Catch-up stopped at {after}: {body['code']}")
+            return
+
+
+def start(tasks, after):
+    task = asyncio.create_task(catch_up(after))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+async def read(ws, tasks):
+    """Handle messages until the connection ends. Return the seconds to wait, if known."""
+    wait = None
+    try:
+        async for raw in ws:
+            message = json.loads(raw)
+            kind = message["type"]
+            if kind == "ready":
+                request = {"type": "subscribe", "id": "db", "channel": "news"}
+                if FILTER:
+                    request["filter"] = FILTER
+                if get_state("ws_cursor"):
+                    request["after"] = get_state("ws_cursor")
+                await ws.send(json.dumps(request))
+            elif kind == "subscribed":
+                set_state("ws_cursor", message["cursor"])
+            elif kind in ("news.created", "news.updated"):
+                save(message["data"])
+                set_state("ws_cursor", message["cursor"])
+            elif kind == "news.removed":
+                remove([item["id"] for item in message["data"]])
+            elif kind == "resume_gap":
+                start(tasks, message["cursor"])
+            elif kind == "reconnect":
+                wait = message["delay_ms"] / 1000
+            elif kind == "error":
+                print(message["code"], message["detail"])
+                wait = message.get("retry_after_seconds")
+                if "id" not in message:
+                    continue  # not about the subscription
+                if message["code"] == "invalid_cursor":
+                    set_state("ws_cursor", None)
+                elif message["code"] != "temporarily_unavailable":
+                    raise SystemExit("Stopped. Fix the request first.")
+                return wait
+    except ConnectionClosed as error:
+        code = error.rcvd.code if error.rcvd else None
+        if code in (4400, 4401, 4403):
+            raise SystemExit("Stopped. Fix the key, the plan or the request first.")
+        if code == 4429 and wait is None:
+            wait = 60
+    return wait
+
+
+async def main():
+    apply_removals()
+    tasks = set()
+    if get_state("gap_cursor"):
+        start(tasks, get_state("gap_cursor"))  # a catch-up was interrupted
+    backoff = 1
+    while True:
+        wait = None
+        try:
+            async with connect("wss://data.byul.ai/v1/stream", additional_headers=HEADERS) as ws:
+                backoff = 1
+                wait = await read(ws, tasks)
+        except InvalidStatus as error:
+            status = error.response.status_code
+            print("Refused with HTTP", status)
+            if status < 500 and status != 429:
+                raise SystemExit("Stopped. Fix the key, the plan or the request first.")
+            if status == 429:
+                wait = int(error.response.headers.get("Retry-After", 60))
+        except (OSError, TimeoutError) as error:
+            print("Could not connect:", error)
+        await asyncio.sleep(backoff if wait is None else wait)
+        backoff = min(backoff * 2, 60)
+
+
+asyncio.run(main())
+```
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+python stream_to_db.py
+```
+
+1. It subscribes to the `news` channel and saves every `news.created` and `news.updated` by `id`. An update overwrites the stored article.
+2. It stores the cursor after each message. After a restart or a dropped connection it subscribes with `after`, and byul.ai sends what was missed: up to 500 articles and 24 hours.
+3. Beyond that, a `resume_gap` message arrives. The script reads the rest with `GET /v1/news?after=...` and remembers its position, so an interrupted catch-up continues after a restart. These requests count toward your monthly quota.
+4. It deletes withdrawn articles when `news.removed` arrives, and checks `GET /v1/removals` at startup for the time it was offline.
+
+## Version 2: Polling
+
+With `INTERVAL = 60` this makes 44,640 requests in a 31-day month and needs Pro. With `INTERVAL = 300` it makes 8,928 and fits Dev. On Dev a page holds 20 articles, so add a filter such as `"min_importance": 5` to keep catch-up requests rare. [Poll for new articles](/polling) describes the pattern.
+
+```python poll_to_db.py
+# pip install requests
+import time
+
+import requests
+
+from news_db import API, HEADERS, apply_removals, get_state, save, set_state
+
+FILTERS = {"limit": 50}  # add filters, for example "min_importance": 5
+INTERVAL = 60  # seconds. 60 needs Pro. On Dev use 300
+REMOVALS_EVERY = 3600  # seconds. Once a day is the minimum
+
+checked = 0
+while True:
+    if time.time() - checked >= REMOVALS_EVERY:
+        apply_removals()
+        checked = time.time()
+
+    cursor = get_state("cursor")
+    params = dict(FILTERS)
+    if cursor:
+        params["after"] = cursor
+    try:
+        res = requests.get(f"{API}/news", headers=HEADERS, params=params, timeout=10)
+    except requests.RequestException:
+        time.sleep(INTERVAL)
+        continue
+
+    if not res.ok:
+        code = res.json().get("code") if "json" in res.headers.get("Content-Type", "") else None
+        if code == "invalid_cursor":
+            set_state("cursor", None)  # start again; saving by id removes the repeats
+            continue
+        if code == "quota_exceeded" or res.status_code not in (429, 500, 502, 503, 504):
+            raise SystemExit(f"{res.status_code} {res.text}")
+        time.sleep(int(res.headers.get("Retry-After", INTERVAL)))
+        continue
+
+    page = res.json()
+    for article in page["data"]:
+        save(article)
+    set_state("cursor", page["latest_cursor"])
+    if not (cursor and page["has_more"]):
+        time.sleep(INTERVAL)
+```
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+python poll_to_db.py
+```
+
+The first request stores the newest page. After that each request returns only what arrived since the saved cursor. An article whose importance is added later comes once more and overwrites the stored row.
+
+## Query your copy
+
+```bash
+sqlite3 news.db "SELECT created_at, importance, source_name, title FROM articles ORDER BY created_at DESC LIMIT 5"
+```
+
+Unlike the API, your own copy can be searched by keyword, for example with `WHERE title LIKE '%rate cut%'`.
+
+## Load older news first
+
+The scripts store news from the moment they start. To fill the database with earlier news, page backwards once with `before`. Dev reads the last 7 days and Pro the last 365 days.
+
+```python backfill.py
+import time
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+from news_db import API, HEADERS, save
+
+since = datetime.now(timezone.utc) - timedelta(days=7)
+params = {"since": since.isoformat(timespec="seconds"), "limit": 50}
+count = 0
+while True:
+    res = requests.get(f"{API}/news", headers=HEADERS, params=params, timeout=10)
+    if res.status_code == 429 and res.json().get("code") == "rate_limited":
+        time.sleep(int(res.headers.get("Retry-After", 5)))  # per-minute limit: wait, then go on
+        continue
+    res.raise_for_status()
+    page = res.json()
+    for article in page["data"]:
+        save(article)
+    count += len(page["data"])
+    if not page["has_more"]:
+        break
+    params["before"] = page["next_cursor"]
+print(count, "articles stored")
+```
+
+Each page is one request. 10,000 articles are at least 200 requests on Pro and at least 500 on Dev. The script waits when it reaches the per-minute limit.
+
+## Rules for a stored copy
+
+- **Delete withdrawn articles within 24 hours.** Both scripts do. If your program was off for more than 7 days, also compare your stored `source_id` values with [`GET /v1/sources`](/api-reference/compliance/list-sources) and delete articles of sources that are no longer listed. See [Delete withdrawn articles](/sources-and-terms#delete-withdrawn-articles-within-24-hours).
+- **Do not pass the data on.** You may not resell the copy, serve it through your own API or share it as a file. See [No redistribution](/sources-and-terms#no-redistribution).
+- **Show the source and the link** wherever a stored headline is displayed.

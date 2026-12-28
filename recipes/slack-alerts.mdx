@@ -1,0 +1,137 @@
+---
+title: "Send news alerts to Slack"
+sidebarTitle: "Slack alerts"
+description: "Poll for important news and post each article to a Slack channel with its source and link."
+---
+
+This script polls `GET https://data.byul.ai/v1/news` with the `after` cursor and posts each new article to a Slack incoming webhook.
+
+| Setting | Plan | Requests in a 31-day month |
+| --- | --- | --- |
+| `INTERVAL = 60`, the default | Pro | 44,640 |
+| `INTERVAL = 300` | Dev | 8,928 |
+
+Free has 50 requests a month and cannot run it. A channel that only you read is personal use, which Dev allows. A channel your coworkers read is internal business use, which needs Pro or Business. See [what each plan allows](/sources-and-terms#what-each-plan-allows).
+
+## Before you start
+
+Create a byul.ai key in the [developer dashboard](https://www.byul.ai/developers/dashboard) and a Slack [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks) for your channel.
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
+```
+
+## The script
+
+`limit: 50` is lowered to your plan's maximum, which is 20 on Dev.
+
+```python Python
+# pip install requests. Save as slack_alerts.py
+import json
+import os
+import pathlib
+import time
+
+import requests
+
+NEWS_URL = "https://data.byul.ai/v1/news"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WEBHOOK = os.environ["SLACK_WEBHOOK_URL"]
+FILTERS = {"min_importance": 8, "limit": 50}  # add "symbols": "NVDA,TSLA" to narrow it
+STATE = pathlib.Path("slack_alerts_state.json")
+INTERVAL = 60  # seconds. 60 needs Pro. On Dev use 300
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def post_to_slack(article):
+    symbols = " ".join(article["symbols"]) or "-"
+    text = (
+        f"*<{article['url']}|{escape(article['title'])}>*\n"
+        f"{escape(article['source']['name'])} | importance {article['importance']} | {symbols}"
+    )
+    res = requests.post(WEBHOOK, json={"text": text, "unfurl_links": False}, timeout=10)
+    res.raise_for_status()
+
+
+def main():
+    state = json.loads(STATE.read_text()) if STATE.exists() else {"cursor": None, "seen": []}
+    while True:
+        params = dict(FILTERS)
+        if state["cursor"]:
+            params["after"] = state["cursor"]
+        try:
+            res = requests.get(NEWS_URL, headers=HEADERS, params=params, timeout=10)
+        except requests.RequestException:
+            time.sleep(INTERVAL)
+            continue
+
+        if not res.ok:
+            code = res.json().get("code") if "json" in res.headers.get("Content-Type", "") else None
+            if code == "invalid_cursor":
+                state["cursor"] = None
+                continue
+            if code == "quota_exceeded" or res.status_code not in (429, 500, 502, 503, 504):
+                raise SystemExit(f"{res.status_code} {res.text}")
+            time.sleep(int(res.headers.get("Retry-After", INTERVAL)))
+            continue
+
+        page = res.json()
+        # The first run posts only the newest article, to show that Slack works.
+        articles = page["data"] if state["cursor"] else page["data"][:1]
+        for article in articles:
+            if article["id"] in state["seen"]:
+                continue
+            post_to_slack(article)
+            state["seen"] = (state["seen"] + [article["id"]])[-500:]
+            STATE.write_text(json.dumps(state))
+            time.sleep(1)  # Slack accepts about one message per second
+
+        catching_up = state["cursor"] is not None and page["has_more"]
+        state["cursor"] = page["latest_cursor"]
+        STATE.write_text(json.dumps(state))
+        if not catching_up:
+            time.sleep(INTERVAL)
+
+
+main()
+```
+
+```bash
+python slack_alerts.py
+```
+
+A message looks like this in Slack:
+
+```text
+Example central bank holds rates steady     (a link to the source)
+byul.ai | importance 9 | SPY
+```
+
+## How it works
+
+- The first run posts only the newest matching article, so you see that Slack works without a flood of old news. Then it saves `latest_cursor` and posts what arrives after it.
+- The state file keeps the cursor and the last 500 article ids, so a restart continues where it stopped and posts nothing twice.
+- It waits for `Retry-After` on `429` `rate_limited` and `5xx`, starts over from the newest article on `invalid_cursor`, and stops on `quota_exceeded` or a wrong key.
+
+## Change what gets posted
+
+Edit `FILTERS`. All [filters](/filtering) work.
+
+| Goal | `FILTERS` |
+| --- | --- |
+| Only my stocks | `{"symbols": "NVDA,TSLA,AAPL", "min_importance": 6}` |
+| Breaking news only | `{"breaking": "true"}` |
+| Korean market | `{"category": "korea", "min_importance": 7}` |
+
+- To show Korean headlines, post `article["title_ko"] or article["title"]`. `title_ko` is `null` for sources that provide headlines only.
+- For alerts within seconds, replace the polling loop with [WebSocket](/websocket) on Pro or Business and keep `post_to_slack`.
+- The same polling loop in JavaScript is in [Poll for new articles](/polling#example).
+
+## Rules to keep
+
+- Every message must show the source name and the link, and the headline must stay unchanged. The script's message does this. See [Show the source and the link](/sources-and-terms#show-the-source-and-the-link).
+- If you also store articles, [delete withdrawn ones within 24 hours](/sources-and-terms#delete-withdrawn-articles-within-24-hours).

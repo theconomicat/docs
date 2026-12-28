@@ -1,0 +1,101 @@
+---
+title: "Docs for agents"
+description: "Read this documentation as plain text: llms.txt, llms-full.txt, Markdown pages, the OpenAPI document, the documentation MCP server and a snippet for AGENTS.md or CLAUDE.md."
+---
+
+| Address | Contents | Use it when |
+| --- | --- | --- |
+| `https://docs.byul.ai/llms.txt` | The list of every page, with a description and a link to its Markdown | The agent can fetch pages itself |
+| `https://docs.byul.ai/llms-full.txt` | Every page in one file | You paste or upload everything at once |
+| Any page address followed by `.md` | That page as Markdown | You need one page |
+| `https://data.byul.ai/openapi.json` | The REST API as OpenAPI 3.1. No key needed | You generate a client or check requests |
+| `https://docs.byul.ai/mcp` | The documentation MCP server: search over these pages | The agent looks things up while it codes |
+| `https://data.byul.ai/` | JSON with the addresses of the docs, this guide, the OpenAPI document, MCP, WebSocket and the dashboard. No key needed | The agent starts from the API address alone |
+
+To have an agent build an integration, start from [Build with an AI agent](/ai-agents).
+
+## Markdown pages
+
+Add `.md` to the address of any page. The Korean pages are under `/ko`.
+
+```bash
+curl https://docs.byul.ai/quickstart.md
+curl https://docs.byul.ai/ko/quickstart.md
+```
+
+A request with the header `Accept: text/markdown` to the normal address returns the same Markdown. Every Markdown page starts with the address of `llms.txt` and the base facts of the API, so an agent that opens one page can find the rest.
+
+## llms.txt and llms-full.txt
+
+Both files are generated from these pages and follow the [llms.txt](https://llmstxt.org) convention. They list the English pages. A Korean page is available as Markdown at its own address, such as `/ko/quickstart.md`.
+
+## OpenAPI document
+
+```bash
+curl https://data.byul.ai/openapi.json
+```
+
+It describes every REST endpoint, parameter, field and error. There is no official SDK, so generate a typed client from it if you need one. WebSocket and MCP are not part of it. See [Stream over WebSocket](/websocket) and [Tools](/mcp-server/tools).
+
+## Documentation MCP server
+
+This site has its own MCP server. It is a different server from the one that returns news.
+
+| | Documentation MCP server | Data MCP server |
+| --- | --- | --- |
+| Address | `https://docs.byul.ai/mcp` | `https://data.byul.ai/mcp` |
+| Returns | Search results and pages from this documentation | News and market data |
+| API key | Not needed | Needed |
+| Monthly quota | Not used | Used by news and dataset tools |
+| Question it answers | "How do I page through results?" | "What moved NVDA today?" |
+| Setup | Below | [Connect the MCP server](/mcp-server) |
+
+<CodeGroup>
+```bash Claude Code
+claude mcp add --transport http byul-docs https://docs.byul.ai/mcp
+```
+
+```bash Codex
+codex mcp add byul-docs --url https://docs.byul.ai/mcp
+```
+
+```bash Other agents
+npx add-mcp https://docs.byul.ai/mcp --name byul-docs
+```
+</CodeGroup>
+
+The menu next to the title of each page has the same server: **Copy MCP Server**, **Copy MCP install command**, **Connect to Cursor** and **Connect to VS Code**.
+
+## Snippet for AGENTS.md or CLAUDE.md
+
+An agent uses documentation most reliably when the pointers are in the instructions file of your own project. Paste this into `AGENTS.md`, `CLAUDE.md` or the rules file your tool reads.
+
+````md
+## byul.ai API
+
+byul.ai is newer than your training data. Read the docs before you write byul.ai code, and do not guess endpoints, parameters or fields.
+
+- Start here: https://docs.byul.ai/ai-agents.md
+- Every page: https://docs.byul.ai/llms.txt (add .md to any docs address for Markdown)
+- Schemas: https://data.byul.ai/openapi.json
+- REST: https://data.byul.ai/v1 with the header `Authorization: Bearer $BYUL_API_KEY`
+- MCP: https://data.byul.ai/mcp (Streamable HTTP, same header)
+- WebSocket: wss://data.byul.ai/v1/stream (Pro and Business)
+- Unknown query parameters return 400. There is no keyword search, article body or price data.
+- Page with `next_cursor` as `before`, poll with `latest_cursor` as `after`, and send the same filters each time.
+- On 429 read `code`: wait for `Retry-After` on `rate_limited`, stop on `quota_exceeded`. Never retry 401.
+- Wherever a headline is shown, show `source.name` and link to `url`.
+````
+
+## The page menu
+
+Every page has a menu next to its title.
+
+| Menu item | What it does |
+| --- | --- |
+| Copy page | Copies the page as Markdown |
+| View as Markdown | Opens the page as Markdown |
+| Open in Claude, Open in ChatGPT | Starts a chat with the page as context |
+| Copy MCP Server, Copy MCP install command | Copies the address of the documentation MCP server, or an `npx add-mcp` command for it |
+| Connect to Cursor, Connect to VS Code | Adds the documentation MCP server to that editor |
+| Set up with an AI agent | Opens [Build with an AI agent](/ai-agents) |

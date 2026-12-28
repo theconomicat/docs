@@ -1,0 +1,105 @@
+---
+title: "페이지 넘기기"
+description: "GET /v1/news의 before, after 커서로 더 오래된 뉴스를 읽거나 멈춘 곳부터 이어 받습니다."
+---
+
+`GET https://data.byul.ai/v1/news`에 헤더 `Authorization: Bearer YOUR_API_KEY`를 넣어 보내면 최신순으로 `limit`건까지의 뉴스와 커서 두 개를 돌려줍니다. 커서는 이 주소에만 있습니다.
+
+```json
+{
+  "data": [],
+  "next_cursor": "Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "latest_cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "has_more": true
+}
+```
+
+| 필드 | 타입 | 다음 요청에 넣을 곳 | 뜻 |
+| --- | --- | --- | --- |
+| `next_cursor` | 문자열 또는 `null` | `before` | 더 오래된 뉴스를 최신순으로 받습니다. 더 오래된 뉴스가 없으면 `null`이고, `after`를 쓴 요청에서는 항상 `null`입니다 |
+| `latest_cursor` | 문자열 | `after` | 그 뒤에 들어온 뉴스를 들어온 순으로 받습니다. `data`가 비어 있어도 항상 있습니다 |
+| `has_more` | 불리언 | | `after`가 없으면 더 오래된 뉴스가 남았다는 뜻이고, `after`가 있으면 새 뉴스가 더 기다리고 있다는 뜻입니다 |
+
+`limit`은 1부터 50까지이고 기본값은 20입니다. 요금제 최대치를 넘으면 최대치로 낮춰 처리합니다. Free 5, Dev 20, Pro와 Business 50입니다. 50을 넘기면 `400`입니다.
+
+## 커서 규칙
+
+- 커서 문자열은 해석하거나 직접 만들거나 고치지 말고 받은 그대로 보냅니다.
+- `before`와 `after`는 함께 쓸 수 없습니다.
+- `next_cursor`는 `before`로만, `latest_cursor`는 `after`로만 씁니다.
+- 커서는 필터를 기억하지 않습니다. 같은 필터를 함께 보냅니다.
+- 올바르지 않은 커서는 `400`과 `invalid_cursor` 코드를 돌려줍니다. 커서 없이 다시 시작합니다.
+- 커서를 저장했다가 나중에 써도 됩니다. 다만 받는 뉴스는 요금제의 과거 뉴스 범위 안으로 제한됩니다.
+- `has_more`가 `true`인데도 `limit`보다 적게 오거나 한 건도 없을 수 있습니다. 받은 건수가 아니라 `has_more`를 보고 판단합니다.
+
+## 더 오래된 뉴스 읽기
+
+필터는 그대로 두고 `next_cursor`를 `before`에 넣어 `has_more`가 `true`인 동안 반복합니다. 한 페이지가 요청 1회이므로 `since`를 넣어 필요한 곳에서 멈추게 하세요. 모든 요금제에서 되며, 요금제의 과거 뉴스 범위 안에서 읽습니다.
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/news?symbols=NVDA&before=NEXT_CURSOR" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+params = {"symbols": "NVDA", "since": "2026-12-26T00:00:00Z"}
+articles = []
+
+while True:
+    res = requests.get(
+        "https://data.byul.ai/v1/news",
+        headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+        params=params,
+        timeout=10,
+    )
+    res.raise_for_status()
+    page = res.json()
+    articles += page["data"]
+    if not page["has_more"]:
+        break
+    params["before"] = page["next_cursor"]
+
+print(len(articles))
+```
+
+```javascript JavaScript
+// Node.js 18 이상. older.mjs로 저장
+const params = new URLSearchParams({
+  symbols: "NVDA",
+  since: "2026-12-26T00:00:00Z",
+});
+const articles = [];
+
+while (true) {
+  const res = await fetch(`https://data.byul.ai/v1/news?${params}`, {
+    headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` },
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  const page = await res.json();
+  articles.push(...page.data);
+  if (!page.has_more) break;
+  params.set("before", page.next_cursor);
+}
+
+console.log(articles.length);
+```
+</CodeGroup>
+
+## 새 뉴스 이어 받기
+
+`latest_cursor`를 `after`에 넣습니다. 뉴스는 byul.ai에 들어온 순서대로, 오래된 것부터 옵니다. `has_more`가 `true`이면 새 `latest_cursor`로 바로 다시 요청합니다. 반복문 전체는 [새 뉴스 폴링하기](/ko/polling)에 있습니다.
+
+```bash
+curl "https://data.byul.ai/v1/news?symbols=NVDA&after=LATEST_CURSOR" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## 다른 주소
+
+`GET /v1/data/{dataset}`는 한 페이지만 돌려주므로 `limit`을 늘리거나 `symbols`로 좁힙니다. `GET /v1/sources`와 `GET /v1/removals`는 한 번에 전부 돌려줍니다.

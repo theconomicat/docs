@@ -1,0 +1,137 @@
+---
+title: "Follow a watchlist"
+sidebarTitle: "Watchlist"
+description: "Get the news and insider trades for your own list of stocks, grouped by symbol."
+---
+
+This script takes a list of tickers and prints, for each one, its recent news from `GET https://data.byul.ai/v1/news` and any large insider trades from `GET /v1/data/insider-trades`.
+
+**Plan: Dev or above.** One run with up to 20 symbols makes 1 to 5 news requests and 1 data request. Dev can set `HOURS` up to 168, because it reads the last 7 days. Pro reads the last 365 days. One run on Free shows the output format, with 5 articles per page and news at least 60 minutes old, but 50 requests a month do not cover regular runs.
+
+## The script
+
+`limit: 50` is lowered to your plan's maximum.
+
+```python Python
+# pip install requests. Save as watchlist.py
+import os
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+API = "https://data.byul.ai/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WATCHLIST = ["NVDA", "AMD", "TSLA", "AAPL", "005930.KS"]
+HOURS = 24
+MIN_IMPORTANCE = 5
+MAX_PAGES = 5  # per group of 20 symbols. Each page is one request
+
+
+def get(path, params):
+    res = requests.get(f"{API}{path}", headers=HEADERS, params=params, timeout=10)
+    res.raise_for_status()
+    return res.json()
+
+
+def chunks(items, size=20):  # one request takes up to 20 symbols
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+def news_by_symbol(symbols):
+    since = datetime.now(timezone.utc) - timedelta(hours=HOURS)
+    found = defaultdict(dict)
+    for group in chunks(symbols):
+        params = {
+            "symbols": ",".join(group),
+            "since": since.isoformat(timespec="seconds"),
+            "min_importance": MIN_IMPORTANCE,
+            "limit": 50,
+        }
+        for _ in range(MAX_PAGES):
+            page = get("/news", params)
+            for article in page["data"]:
+                for symbol in article["symbols"]:
+                    if symbol in group:
+                        found[symbol][article["id"]] = article
+            if not page["has_more"]:
+                break
+            params["before"] = page["next_cursor"]
+    return found
+
+
+def insider_trades(symbols):
+    rows = []  # the dataset covers US stocks, so other symbols return nothing
+    for group in chunks(symbols):
+        rows += get("/data/insider-trades", {"symbols": ",".join(group), "limit": 50})["data"]
+    return rows
+
+
+news = news_by_symbol(WATCHLIST)
+trades = insider_trades(WATCHLIST)
+
+for symbol in WATCHLIST:
+    print(f"\n== {symbol}")
+    articles = sorted(news[symbol].values(), key=lambda a: a["created_at"], reverse=True)
+    for a in articles[:5]:
+        print(f"  {a['created_at'][:16]}  [{a['importance']}] {a['title']}")
+        print(f"      {a['source']['name']}  {a['url']}")
+    if not articles:
+        print(f"  No news with importance {MIN_IMPORTANCE}+ in the last {HOURS} hours")
+    for t in (t for t in trades if t["symbol"] == symbol):
+        plan = " (trading plan)" if t["planned"] else ""
+        print(f"  Insider {t['side']}: {t['insider']}, {t['role']}, traded {t['trade_date']}, filed {t['filed_date']}{plan}")
+
+if trades:
+    print("\nInsider trades: Source: U.S. Securities and Exchange Commission (SEC)")
+```
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+python watchlist.py
+```
+
+```text
+== NVDA
+  2026-12-26T00:06  [7] Example chipmaker raises full-year outlook
+      Example News  https://example.com/articles/1
+  Insider sell: DOE JANE, director, traded 2026-12-21, filed 2026-12-23 (trading plan)
+
+== AMD
+  No news with importance 5+ in the last 24 hours
+
+Insider trades: Source: U.S. Securities and Exchange Commission (SEC)
+```
+
+## How it works
+
+1. `symbols` takes up to 20 tickers per request. An article matches if it mentions any of them, so the script puts each article under every watchlist symbol it mentions.
+2. Longer lists are split into groups of 20. Each group is at least one request, and at most `MAX_PAGES`. Pages are newest first, so the cap drops the oldest news.
+3. [`insider-trades`](/market-data#insider-trades) covers larger trades from about the last 30 days and US stocks only. An empty result means no such trade was reported, not that nothing happened.
+
+## Keep it up to date
+
+To follow the watchlist continuously, do not run the whole script on a timer. Use one of these:
+
+| Watchlist size | Approach | Plan |
+| --- | --- | --- |
+| Up to 20 symbols | [Poll](/polling) with `symbols=...` and `after`. One request per poll | Dev every 5 minutes, Pro every minute |
+| More than 20 symbols | Poll without `symbols`, then keep the articles whose `symbols` are in your list | Dev every 5 minutes, Pro every minute |
+| Up to 1,000 symbols, as they arrive | [WebSocket](/websocket#subscribe): 100 symbols per subscription, 10 subscriptions per connection. Messages are not counted | Pro and Business |
+
+A cursor does not remember filters. If you poll one group of symbols per request, keep one cursor per group.
+
+## Add more data
+
+[`institutional-trades`](/market-data#institutional-trades) shows which large managers changed their position last quarter, and [`fails-to-deliver`](/market-data#fails-to-deliver) shows whether a stock is among the largest undelivered balances. Both take `symbols`. They are delayed and partial: a 13F row compares two quarter ends and does not mean the manager is buying or selling now.
+
+```bash
+curl "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA,AMD&limit=50" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## Rules to keep
+
+- Show `source.name` and the link with every headline, and the SEC attribution with insider trades. See [Sources and terms](/sources-and-terms).
+- The API has no prices.

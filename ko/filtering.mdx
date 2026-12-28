@@ -1,0 +1,108 @@
+---
+title: "뉴스 거르기"
+sidebarTitle: "필터"
+description: "GET /v1/news의 쿼리 매개변수입니다. 종목, 분류, 중요도, 출처, 속보, 시간, limit을 설명합니다."
+---
+
+`GET https://data.byul.ai/v1/news`에 헤더 `Authorization: Bearer YOUR_API_KEY`를 넣어 보내며, 아래 쿼리 매개변수를 받습니다. 어떤 조합으로든 보낼 수 있고, 뉴스는 보낸 조건을 모두 만족해야 결과에 들어갑니다. 이 표에 없는 매개변수는 `400`입니다.
+
+| 매개변수 | 값 | 이런 뉴스만 통과합니다 | 예 |
+| --- | --- | --- | --- |
+| [`symbols`](#종목) | 쉼표로 나눈 종목 코드, 최대 20개 | 그중 하나라도 언급한 뉴스 | `symbols=NVDA,TSLA` |
+| [`category`](#분류) | `global`, `crypto`, `korea` 중 하나 | 분류가 이 값인 뉴스 | `category=crypto` |
+| [`min_importance`](#중요도) | 0부터 10까지의 숫자. 소수도 됩니다 | 중요도가 매겨져 있고 이 값 이상인 뉴스 | `min_importance=7` |
+| [`source`](#출처) | 쉼표로 나눈 출처 id, 최대 20개 | 그중 한 출처의 뉴스 | `source=cnbc,byul-live` |
+| [`breaking`](#속보) | `true` 또는 `false` | `true`는 속보만, `false`는 속보가 아닌 것만 | `breaking=true` |
+| [`since`](#시간) | 시간대가 있는 RFC 3339 시각 | byul.ai가 이 시각이나 그 뒤에 받은 뉴스 | `since=2026-12-26T00:00:00Z` |
+| [`until`](#시간) | 시간대가 있는 RFC 3339 시각 | byul.ai가 이 시각 전에 받은 뉴스 | `until=2026-12-27T00:00:00Z` |
+| `limit` | 1부터 50까지의 정수. 기본값 20 | 한 번에 받는 건수를 정합니다. 요금제 최대치를 넘으면 최대치로 낮춥니다. Free 5, Dev 20, Pro와 Business 50입니다 | `limit=20` |
+| `before`, `after` | 앞선 응답에서 받은 커서 | 커서는 필터를 기억하지 않으므로 같은 필터를 함께 보냅니다. [페이지 넘기기](/ko/pagination)를 보세요 | |
+
+`symbols`와 `source` 안의 값은 "또는"입니다(NVDA **또는** TSLA). 매개변수끼리는 "그리고"입니다(NVDA 또는 TSLA, **그리고** 중요도 7 이상). 키워드 검색은 없습니다.
+
+```bash
+curl "https://data.byul.ai/v1/news?symbols=NVDA,AMD,TSM&min_importance=7&since=2026-12-26T00:00:00Z" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+응답에는 `data`, `next_cursor`, `latest_cursor`, `has_more`가 있습니다. `data`의 각 항목은 [뉴스 객체](/ko/news-object)입니다.
+
+## 종목
+
+- 대문자와 소문자를 구분하지 않습니다. `nvda`로 `NVDA`를 찾습니다. 한국 종목은 `005930.KS`처럼 씁니다.
+- `symbols` 필터를 쓰면 `symbols`가 빈 뉴스는 빠집니다.
+- 매개변수를 여러 번 써도 됩니다. `symbols=NVDA&symbols=TSLA`
+
+## 분류
+
+`global`은 세계 시장과 미국 주식, `crypto`는 디지털 자산, `korea`는 한국 시장이며 제목은 대부분 한국어입니다. `category`를 두 번 보내면 `400`입니다. 두 분류가 필요하면 요청을 두 번 보내거나, 필터를 빼고 코드에서 `category`를 확인하세요.
+
+## 중요도
+
+`importance`는 byul.ai가 뉴스마다 매기는 0부터 10까지의 점수입니다. 7 이상이면 시장을 움직일 만한 뉴스가 남습니다.
+
+- `min_importance`를 쓰면 아직 점수가 없는 뉴스는 빠집니다.
+- 점수는 뉴스가 들어온 조금 뒤에 붙거나 올라갈 수 있습니다. [`after`로 폴링](/ko/polling#놓칠-수-있는-경우)하고 있다면, 최근 뉴스가 나중에 기준을 넘었을 때 그때 받습니다.
+
+## 출처
+
+id는 [`GET /v1/sources`](/ko/api-reference/compliance/list-sources)에서 받으며 이 요청은 월 사용량을 쓰지 않습니다. 출처에 없는 id를 보내면 `400`입니다. `byul-live`는 byul.ai 속보입니다. `x`는 X 게시물 전체이며 계정별로 거를 수는 없습니다.
+
+```bash
+curl "https://data.byul.ai/v1/sources" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```json
+{
+  "data": [
+    { "id": "byul-live", "name": "byul.ai", "domain": "byul.ai", "fields": ["title", "title_translations", "key_points"] },
+    { "id": "x", "name": "X", "domain": "x.com", "fields": ["title"] },
+    { "id": "cnbc", "name": "CNBC", "domain": "cnbc.com", "fields": ["title", "title_translations", "key_points"] }
+  ]
+}
+```
+
+## 속보
+
+`breaking=true`는 속보만 돌려줍니다. `breaking=false`는 속보를 뺍니다. 매개변수를 안 쓰면 둘 다 받습니다.
+
+## 시간
+
+- `since`는 그 시각을 포함하고 `until`은 포함하지 않습니다. 그래서 구간을 이어 붙여도 겹치지 않습니다.
+- 둘 다 `published_at`이 아니라 byul.ai가 뉴스를 받은 시각인 `created_at`과 비교합니다.
+- 시간대가 꼭 있어야 합니다. `2026-12-26T00:00:00Z`와 `2026-12-26T09:00:00+09:00`은 같은 시각입니다. `2026-12-26`처럼 시각이 없는 날짜는 `400`입니다.
+- URL에서는 시간대의 `+`를 `%2B`로 씁니다. `since=2026-12-26T09:00:00%2B09:00`. 매개변수를 딕셔너리나 객체로 넘기면 HTTP 라이브러리가 바꿔 줍니다.
+- 얼마나 과거까지 읽을 수 있는지는 [요금제](/ko/plans)가 정합니다. Free는 24시간, Dev는 7일, Pro는 365일입니다. 그보다 오래된 뉴스는 오류 없이 결과에서 빠집니다.
+
+## API가 알려 주는 실수
+
+아래 요청은 모두 `400`과 `invalid_parameter` 코드를 돌려주고, `parameter`에 문제의 매개변수 이름이 들어 있습니다. 이런 요청도 월 사용량에 들어갑니다.
+
+| 요청 | 이유 |
+| --- | --- |
+| `?symbol=NVDA` | 매개변수 이름은 `symbols`입니다 |
+| `?category=stocks` | `global`, `crypto`, `korea` 중 하나가 아닙니다 |
+| `?category=global&category=crypto` | `category`는 한 번만 쓸 수 있습니다 |
+| `?min_importance=11` | 10보다 큽니다 |
+| `?source=reuters` | `GET /v1/sources`에 없는 id입니다 |
+| `?since=2026-12-26` | 시각과 시간대가 없습니다 |
+| `?since=2026-12-27T00:00:00Z&until=2026-12-26T00:00:00Z` | `since`가 `until`보다 앞서야 합니다 |
+| `?limit=100` | 50보다 큽니다 |
+| `?q=earnings` | 키워드 검색은 없습니다 |
+
+```json
+{
+  "type": "https://docs.byul.ai/errors",
+  "title": "Bad Request",
+  "status": 400,
+  "code": "invalid_parameter",
+  "detail": "`symbol` is not a known parameter. Allowed: symbols, category, min_importance, source, breaking, since, until, before, after, limit.",
+  "parameter": "symbol",
+  "request_id": "req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162"
+}
+```
+
+## 다른 방식에서의 같은 필터
+
+[WebSocket](/ko/websocket#구독하기)은 같은 필터를 `subscribe` 메시지의 JSON으로 받습니다. 거기서는 `symbols`와 `source`가 배열이고, `symbols`는 최대 100개이며, `since`와 `until`은 없습니다. [MCP](/ko/mcp-server/tools) 도구는 같은 필터를 인자로 받습니다.

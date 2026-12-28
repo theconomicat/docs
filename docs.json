@@ -1,202 +1,554 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "Byul",
+  "version": 2,
+  "name": "byul.ai Developer API",
+  "description": "Market news headlines with importance scores, sentiment and ticker symbols, plus public financial data, over REST, MCP and WebSocket.",
   "colors": {
-    "primary": "#121212",
-    "light": "#FFFFFF",
-    "dark": "#121212"
+    "primary": "#171717",
+    "light": "#FAFAFA",
+    "dark": "#171717"
   },
-  "favicon": "/favicon.ico",
-  "navigation": {
-    "tabs": [
-      {
-        "tab": "REST API",
-        "groups": [
-          {
-            "group": "Getting Started", 
-            "pages": [
-              "rest-api/quickstart",
-              "rest-api/overview", 
-              "rest-api/authentication"
-            ]
-          },
-          {
-            "group": "News",
-            "pages": [
-              "api-reference/endpoint/get",
-              "rest-api/news/data-format",
-              "rest-api/news/filtering"
-            ]
-          },
-          {
-            "group": "Error Handling",
-            "pages": [
-              "rest-api/error-handling"
-            ]
-          },
-          {
-            "group": "Examples",
-            "pages": [
-              "rest-api/examples/curl",
-              "rest-api/examples/nodejs",
-              "rest-api/examples/python",
-              "rest-api/examples/php",
-              "rest-api/examples/react"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "WebSocket",
-        "groups": [
-          {
-            "group": "Getting Started",
-            "pages": [
-              "websocket/quickstart",
-              "websocket/introduction",
-              "websocket/authentication"
-            ]
-          },
-          {
-            "group": "Connection",
-            "pages": [
-              "websocket/connection"
-            ]
-          },
-          {
-            "group": "News",
-            "pages": [
-              "websocket/news/subscription",
-              "websocket/news/data-format",
-              "websocket/news/filtering",
-              "websocket/news/responses",
-              "websocket/news/error-codes"
-            ]
-          },
-          {
-            "group": "Error Handling",
-            "pages": [
-              "websocket/error-handling"
-            ]
-          },
-          {
-            "group": "Examples",
-            "pages": [
-              "websocket/examples/curl",
-              "websocket/examples/nodejs",
-              "websocket/examples/python",
-              "websocket/examples/php",
-              "websocket/examples/react"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "MCP",
-        "groups": [
-          {
-            "group": "Getting Started",
-            "pages": [
-              "mcp/quickstart",
-              "mcp/introduction"
-            ]
-          },
-          {
-            "group": "Setup",
-            "pages": [
-              "mcp/setup"
-            ]
-          },
-          {
-            "group": "Tools",
-            "pages": [
-              "mcp/tools/news-fetch"
-            ]
-          },
-          {
-            "group": "Resources",
-            "pages": [
-              "mcp/resources/news-resource"
-            ]
-          },
-          {
-            "group": "Error Handling",
-            "pages": [
-              "mcp/error-handling"
-            ]
-          },
-          {
-            "group": "Examples",
-            "pages": [
-              "mcp/examples/cursor",
-              "mcp/examples/claude-code",
-              "mcp/examples/windsurf",
-              "mcp/examples/claude-desktop",
-              "mcp/examples/gemini-cli"
-            ]
-          }
-        ]
-      }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://docs.byul.ai",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Pricing",
-          "href": "https://www.byul.ai/api/pricing",
-          "icon": "credit-card"
-        },
-        {
-          "anchor": "Status",
-          "href": "https://www.byul.ai/api/status",
-          "icon": "chart-line"
-        },
-        {
-          "anchor": "Contact",
-          "href": "https://www.byul.ai/contact",
-          "icon": "envelope"
-        }
-      ]
+  "background": {
+    "color": {
+      "light": "#FFFFFF",
+      "dark": "#000000"
     }
   },
   "logo": {
     "light": "/logo/light.svg",
-    "dark": "/logo/logo.svg"
+    "dark": "/logo/dark.svg"
   },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:owner@byul.ai"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://www.byul.ai/api/dashboard"
+  "favicon": "/favicon.png",
+  "api": {
+    "playground": {
+      "display": "simple"
+    },
+    "url": "full",
+    "examples": {
+      "languages": [
+        "curl",
+        "python",
+        "javascript"
+      ],
+      "defaults": "required",
+      "prefill": true
     }
   },
   "contextual": {
     "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
+      "copy",
+      "view",
+      "claude",
+      "chatgpt",
+      "mcp",
+      "add-mcp",
+      "cursor",
+      "vscode",
+      "download-spec",
+      {
+        "title": "Set up with an AI agent",
+        "description": "Copy one prompt and let a coding agent build the integration",
+        "icon": "robot",
+        "href": "https://docs.byul.ai/ai-agents"
+      }
+    ]
   },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/byul_finance",
-      "website": "https://www.byul.ai"
+  "markdown": {
+    "instructions": [
+      "This is the byul.ai Developer API documentation. To build an integration, read https://docs.byul.ai/ai-agents.md first. Every page is listed at https://docs.byul.ai/llms.txt, and exact schemas are at https://data.byul.ai/openapi.json.",
+      "REST: https://data.byul.ai/v1. MCP: https://data.byul.ai/mcp (Streamable HTTP). WebSocket: wss://data.byul.ai/v1/stream (Pro and Business). All three take the header Authorization: Bearer <API key>.",
+      "Use only documented endpoints, parameters and fields. Unknown query parameters return 400. There is no keyword search, article body or price data. Page with next_cursor as before, poll with latest_cursor as after, and send the same filters each time.",
+      "On 429 read the code field: wait retry_after_seconds on rate_limited, stop until reset_at on quota_exceeded. Never retry 401. Wherever a headline is shown, show source.name and link to url."
+    ]
+  },
+  "navigation": {
+    "languages": [
+      {
+        "language": "en",
+        "default": true,
+        "banner": {
+          "content": "The Developer API is open. Try it free, then subscribe to Dev or Pro by the month or the year. [Get a key](https://www.byul.ai/developers/dashboard)"
+        },
+        "navbar": {
+          "links": [
+            {
+              "label": "byul.ai",
+              "href": "https://byul.ai"
+            },
+            {
+              "label": "Dashboard",
+              "href": "https://www.byul.ai/developers/dashboard"
+            }
+          ]
+        },
+        "tabs": [
+          {
+            "tab": "Docs",
+            "groups": [
+              {
+                "group": "Get started",
+                "pages": [
+                  "index",
+                  "quickstart",
+                  "ai-agents",
+                  "authentication",
+                  "coverage"
+                ]
+              },
+              {
+                "group": "MCP server",
+                "pages": [
+                  "mcp-server",
+                  "mcp-server/tools",
+                  "mcp-server/prompts",
+                  "mcp-server/troubleshooting"
+                ]
+              },
+              {
+                "group": "For AI agents",
+                "pages": [
+                  "agent-skill",
+                  "docs-for-agents"
+                ]
+              },
+              {
+                "group": "Guides",
+                "pages": [
+                  "news-object",
+                  "filtering",
+                  "pagination",
+                  "polling",
+                  "websocket",
+                  "market-data",
+                  "rate-limits",
+                  "errors"
+                ]
+              },
+              {
+                "group": "Recipes",
+                "pages": [
+                  "recipes/slack-alerts",
+                  "recipes/daily-digest",
+                  "recipes/watchlist",
+                  "recipes/ai-agent",
+                  "recipes/realtime-to-database"
+                ]
+              },
+              {
+                "group": "Plans and terms",
+                "pages": [
+                  "plans",
+                  "billing",
+                  "sources-and-terms",
+                  "changelog",
+                  "faq"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "API reference",
+            "openapi": {
+              "source": "/openapi.yaml",
+              "directory": "api-reference",
+              "slug": "operationId"
+            },
+            "groups": [
+              {
+                "group": "News",
+                "pages": [
+                  "GET /v1/news",
+                  "GET /v1/news/{id}"
+                ]
+              },
+              {
+                "group": "Data",
+                "pages": [
+                  "GET /v1/data",
+                  "GET /v1/data/{dataset}"
+                ]
+              },
+              {
+                "group": "Compliance",
+                "pages": [
+                  "GET /v1/sources",
+                  "GET /v1/removals"
+                ]
+              },
+              {
+                "group": "Account",
+                "pages": [
+                  "GET /v1/usage"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "language": "ko",
+        "banner": {
+          "content": "개발자 API를 열었습니다. 무료로 써 보고 Dev나 Pro를 월간 또는 연간으로 구독할 수 있습니다. [키 받기](https://www.byul.ai/developers/dashboard)"
+        },
+        "navbar": {
+          "links": [
+            {
+              "label": "byul.ai",
+              "href": "https://byul.ai"
+            },
+            {
+              "label": "대시보드",
+              "href": "https://www.byul.ai/developers/dashboard"
+            }
+          ]
+        },
+        "tabs": [
+          {
+            "tab": "문서",
+            "groups": [
+              {
+                "group": "시작하기",
+                "pages": [
+                  "ko/index",
+                  "ko/quickstart",
+                  "ko/ai-agents",
+                  "ko/authentication",
+                  "ko/coverage"
+                ]
+              },
+              {
+                "group": "MCP 서버",
+                "pages": [
+                  "ko/mcp-server",
+                  "ko/mcp-server/tools",
+                  "ko/mcp-server/prompts",
+                  "ko/mcp-server/troubleshooting"
+                ]
+              },
+              {
+                "group": "AI 에이전트용",
+                "pages": [
+                  "ko/agent-skill",
+                  "ko/docs-for-agents"
+                ]
+              },
+              {
+                "group": "가이드",
+                "pages": [
+                  "ko/news-object",
+                  "ko/filtering",
+                  "ko/pagination",
+                  "ko/polling",
+                  "ko/websocket",
+                  "ko/market-data",
+                  "ko/rate-limits",
+                  "ko/errors"
+                ]
+              },
+              {
+                "group": "예제",
+                "pages": [
+                  "ko/recipes/slack-alerts",
+                  "ko/recipes/daily-digest",
+                  "ko/recipes/watchlist",
+                  "ko/recipes/ai-agent",
+                  "ko/recipes/realtime-to-database"
+                ]
+              },
+              {
+                "group": "요금제와 이용 조건",
+                "pages": [
+                  "ko/plans",
+                  "ko/billing",
+                  "ko/sources-and-terms",
+                  "ko/changelog",
+                  "ko/faq"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "API 참조",
+            "openapi": {
+              "source": "/openapi.yaml",
+              "directory": "ko/api-reference",
+              "slug": "operationId"
+            },
+            "groups": [
+              {
+                "group": "News",
+                "pages": [
+                  "GET /v1/news",
+                  "GET /v1/news/{id}"
+                ]
+              },
+              {
+                "group": "Data",
+                "pages": [
+                  "GET /v1/data",
+                  "GET /v1/data/{dataset}"
+                ]
+              },
+              {
+                "group": "Compliance",
+                "pages": [
+                  "GET /v1/sources",
+                  "GET /v1/removals"
+                ]
+              },
+              {
+                "group": "Account",
+                "pages": [
+                  "GET /v1/usage"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "redirects": [
+    {
+      "source": "/mcp-server/claude",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/claude-code",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/cursor",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/vscode",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/codex",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/windsurf",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/gemini-cli",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/chatgpt",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/other-clients",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp-server/security",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/ai-tools",
+      "destination": "/docs-for-agents"
+    },
+    {
+      "source": "/ko/mcp-server/claude",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/claude-code",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/cursor",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/vscode",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/codex",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/windsurf",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/gemini-cli",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/chatgpt",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/other-clients",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/mcp-server/security",
+      "destination": "/ko/mcp-server"
+    },
+    {
+      "source": "/ko/ai-tools",
+      "destination": "/ko/docs-for-agents"
+    },
+    {
+      "source": "/rest-api/quickstart",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/rest-api/overview",
+      "destination": "/"
+    },
+    {
+      "source": "/rest-api/authentication",
+      "destination": "/authentication"
+    },
+    {
+      "source": "/rest-api/news/data-format",
+      "destination": "/news-object"
+    },
+    {
+      "source": "/rest-api/news/filtering",
+      "destination": "/filtering"
+    },
+    {
+      "source": "/rest-api/error-handling",
+      "destination": "/errors"
+    },
+    {
+      "source": "/api-reference/endpoint/get",
+      "destination": "/api-reference/news/list-news"
+    },
+    {
+      "source": "/websocket/quickstart",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/introduction",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/authentication",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/connection",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/news/subscription",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/news/data-format",
+      "destination": "/news-object"
+    },
+    {
+      "source": "/websocket/news/filtering",
+      "destination": "/filtering"
+    },
+    {
+      "source": "/websocket/news/responses",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/news/error-codes",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/websocket/error-handling",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/mcp/quickstart",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/introduction",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/setup",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/tools/news-fetch",
+      "destination": "/mcp-server/tools"
+    },
+    {
+      "source": "/mcp/resources/news-resource",
+      "destination": "/mcp-server/tools"
+    },
+    {
+      "source": "/mcp/error-handling",
+      "destination": "/mcp-server/troubleshooting"
+    },
+    {
+      "source": "/rest-api/examples/curl",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/websocket/examples/curl",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/rest-api/examples/nodejs",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/websocket/examples/nodejs",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/rest-api/examples/python",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/websocket/examples/python",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/rest-api/examples/php",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/websocket/examples/php",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/rest-api/examples/react",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/websocket/examples/react",
+      "destination": "/websocket"
+    },
+    {
+      "source": "/mcp/examples/cursor",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/examples/claude-code",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/examples/windsurf",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/examples/claude-desktop",
+      "destination": "/mcp-server"
+    },
+    {
+      "source": "/mcp/examples/gemini-cli",
+      "destination": "/mcp-server"
     }
-  }
+  ]
 }

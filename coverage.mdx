@@ -1,0 +1,61 @@
+---
+title: "Coverage"
+description: "What data the API has, how far back it goes, how it is updated and what it does not have."
+---
+
+| Data | Since | Updated | Interfaces |
+| --- | --- | --- | --- |
+| [World news](#news) (`global`, `crypto`) | November 13, 2025 | As articles arrive | REST, MCP, WebSocket |
+| [Korean news](#news) (`korea`) | June 10, 2026 | As articles arrive | REST, MCP, WebSocket |
+| [Market data](#market-data), six datasets | Latest snapshot only | Daily to quarterly, by dataset | REST, MCP |
+
+Every plan has the same endpoints, filters, datasets and MCP tools. Plans differ in limits, news delay, news history, WebSocket and allowed use. See [Plans and limits](/plans).
+
+## News
+
+An article is a headline with its source, link, importance score, sentiment, ticker symbols, category and breaking flag. There is no article body. [The news object](/news-object) lists every field.
+
+| Topic | Fact |
+| --- | --- |
+| Categories | `global` is world markets and US stocks, `crypto` is digital assets, `korea` is the Korean market |
+| Sources | Publishers, posts on X and byul.ai breaking news, which includes feeds received from partners. The list can change. [`GET /v1/sources`](/api-reference/compliance/list-sources) returns the current list and does not use the monthly quota |
+| Language of `title` | The source's original language. Usually English for world news and Korean for Korean publishers |
+| `title_ko`, `title_ja`, `key_points` | Only for sources whose `fields` include `title_translations` or `key_points`. Otherwise `null` |
+| New articles | Added as byul.ai receives them. The API server picks them up every 2 seconds |
+| Later changes | `importance` can be added or raised shortly after arrival. Translations and key points can be added later. An article can be withdrawn. See [What can change later](/news-object#what-can-change-later) |
+| Delivery time | Not published. Compare `published_at`, the source's clock, with `created_at`, when byul.ai received the article |
+
+### History
+
+byul.ai holds world news from **November 13, 2025** and Korean news from **June 10, 2026**. Older news is not on any plan.
+
+| Plan | News you can read |
+| --- | --- |
+| Free | From 24 hours ago to 60 minutes ago |
+| Dev | The last 7 days |
+| Pro | The last 365 days, from November 13, 2025 at the earliest |
+| Business | All news held |
+
+Articles outside your plan's history are left out of results without an error.
+
+## Market data
+
+Six datasets from public filings and official statistics, on every plan over `GET https://data.byul.ai/v1/data/{dataset}`: `institutional-trades`, `insider-trades`, `fails-to-deliver`, `treasury-auctions`, `money-market-funds` and `crypto-fear-greed`.
+
+Each one is the **latest snapshot only**, without paging, and only the first three can be filtered by `symbols`. [Market data](/market-data) has what each snapshot holds, how often its source publishes and every field.
+
+## What the API does not have
+
+| Not available | Use instead |
+| --- | --- |
+| Article bodies, summaries, images, authors | The headline and the link to the source |
+| Prices, quotes, candles, charts, price-based indicators | A market data provider |
+| Dollar values and share counts of 13F and Form 4 trades, CUSIPs | The original filing. `manager_cik` and `accession_number` find it |
+| Keyword or full-text search | Filter by [symbol, category, importance, source and time](/filtering) |
+| News before November 13, 2025, and Korean news before June 10, 2026 | Not available |
+| Earlier versions of a market dataset | Store the snapshots you need yourself |
+| Fundamentals, earnings calendars, analyst estimates, economic calendars | Not available |
+| Official SDKs | Any HTTP client. The OpenAPI document in [Docs for agents](/docs-for-agents) can generate one |
+| Webhooks | [Polling](/polling) or [WebSocket](/websocket) |
+| Bulk download or file export | Not available, and [redistribution is not allowed](/sources-and-terms#no-redistribution) |
+| An uptime guarantee (SLA) | Not offered |

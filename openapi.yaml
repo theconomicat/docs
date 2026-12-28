@@ -1,0 +1,1104 @@
+openapi: 3.1.0
+info:
+  title: byul.ai Developer API
+  version: 1.0.0
+  termsOfService: https://www.byul.ai/developers/terms
+  description: |
+    Market news headlines with importance scores, sentiment and ticker symbols.
+
+    - Every article carries its source name and a link. Show both wherever you show the headline.
+    - Article bodies are never returned.
+    - byul.ai breaking news includes feeds received from partners.
+    - Datasets from public filings and official statistics are delayed. They are not live trades or prices.
+    - New response fields can be added at any time. Ignore fields you do not know.
+    - Nothing returned by this API is investment advice.
+
+    Basics:
+
+    - Every request is a `GET` to `https://data.byul.ai`. Every `/v1` path needs an API key in the
+      `Authorization` header. `http://` and keys in the URL are rejected.
+    - `GET /` and `GET /openapi.json` need no key. `GET /` returns the addresses of the docs, this document,
+      the MCP server and the WebSocket stream.
+    - Unknown query parameters return 400, so a misspelled filter is reported instead of ignored.
+    - Limits belong to the account. Every response to a valid key reports them in the `X-RateLimit-*` and
+      `X-Quota-*` headers.
+    - Errors are RFC 9457 problem details. Branch on `code`. Both limits answer with 429: on `rate_limited`
+      wait `retry_after_seconds` and retry, on `quota_exceeded` stop until `reset_at`.
+    - There is no keyword search, no article body, no price data and no official SDK.
+    - World news is available from 2025-11-13 and Korean news from 2026-06-10.
+
+    Plan limits:
+
+    | Plan | Requests per month | Requests per minute | Items per request | News delay | News history |
+    | --- | --- | --- | --- | --- | --- |
+    | Free | 50 | 5 | 5 | 60 minutes | 1 day |
+    | Dev | 10,000 | 30 | 20 | none | 7 days |
+    | Pro | 1,000,000 | 300 | 50 | none | 365 days |
+
+    The same data is available to AI agents as an MCP server at `https://data.byul.ai/mcp`.
+    A guide written for AI coding agents is at `https://docs.byul.ai/ai-agents.md`.
+servers:
+  - url: https://data.byul.ai
+security:
+  - bearerAuth: []
+  - apiKeyHeader: []
+tags:
+  - name: Discovery
+    description: Where everything is. Needs no API key and counts toward nothing.
+  - name: News
+    description: Headlines with importance, sentiment and ticker symbols. Read them newest first, or in arrival order to poll for new ones.
+  - name: Data
+    description: Six datasets from public filings and official statistics, on every plan. Each is the latest snapshot only. No prices are provided.
+  - name: Compliance
+    description: The sources available now, and the withdrawn articles you must delete. Neither endpoint counts toward your monthly quota.
+  - name: Account
+    description: Limits and usage of your account. Does not count toward your monthly quota.
+paths:
+  /:
+    get:
+      tags: [Discovery]
+      operationId: getIndex
+      summary: Find the docs, OpenAPI, MCP and WebSocket addresses
+      description: |
+        Returns the addresses a client or an AI agent needs to start: the docs, the guide for AI agents,
+        this OpenAPI document, the MCP server, the WebSocket stream and the page that issues API keys.
+        Needs no API key and does not count toward any limit.
+      security: []
+      responses:
+        "200":
+          description: The addresses.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Index" }
+              example:
+                name: byul.ai Developer API
+                docs: https://docs.byul.ai
+                agent_guide: https://docs.byul.ai/ai-agents.md
+                openapi: https://data.byul.ai/openapi.json
+                mcp: https://data.byul.ai/mcp
+                websocket: wss://data.byul.ai/v1/stream
+                get_api_key: https://www.byul.ai/developers/dashboard
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /v1/news:
+    get:
+      tags: [News]
+      operationId: listNews
+      summary: List news
+      description: |
+        Without `after`, articles are returned newest first. Use `before` with `next_cursor` to go further back.
+
+        With `after`, articles are returned in the order they reached byul.ai, oldest first.
+        To poll for new articles, send the `latest_cursor` of the previous response as `after`.
+        If `has_more` is true, call again right away with the new `latest_cursor`.
+        An article can occasionally be delivered twice, so deduplicate by `id`.
+
+        A page can hold fewer than `limit` articles while `has_more` is still true. This happens when a filter
+        matches rarely and the search has not reached the end yet. Keep paging until `has_more` is false.
+
+        Your plan sets the news delay, how far back you can read and the largest page size: Free is delayed
+        60 minutes, reads 1 day back and returns 5 articles per request. Dev is real time, 7 days and 20 articles.
+        Pro is real time, 365 days and 50 articles. Articles outside the plan are left out of the result without
+        an error. A `limit` above the plan maximum is lowered to it.
+      parameters:
+        - name: symbols
+          in: query
+          description: Comma-separated ticker symbols, up to 20. An article matches if it mentions any of them. Case is ignored. Korean stocks use the form `005930.KS`. Articles without symbols are left out.
+          schema: { type: string }
+          example: NVDA,TSLA
+        - name: category
+          in: query
+          description: Only articles of this category. `global` is world markets and US stocks, `crypto` is digital assets and `korea` is the Korean market. One value per request.
+          schema: { type: string, enum: [global, crypto, korea] }
+          example: crypto
+        - name: min_importance
+          in: query
+          description: Only articles with this importance score or higher. Articles without a score are left out. If a recent article gets a score or its score rises later, it is sent again to clients that poll with `after`.
+          schema: { type: number, minimum: 0, maximum: 10 }
+          example: 7
+        - name: source
+          in: query
+          description: Comma-separated source ids from `GET /v1/sources`, up to 20.
+          schema: { type: string }
+          example: cnbc,byul-live
+        - name: breaking
+          in: query
+          description: "`true` returns only breaking news. `false` leaves breaking news out. Without it you get both."
+          schema: { type: boolean }
+          example: true
+        - name: since
+          in: query
+          description: Only articles with `created_at` at or after this time. RFC 3339 with a time zone, such as `2026-12-26T00:00:00Z`. In a URL, write the `+` of an offset as `%2B`. A date without a time is an error.
+          schema: { type: string, format: date-time }
+          example: "2026-12-26T00:00:00Z"
+        - name: until
+          in: query
+          description: Only articles with `created_at` before this time. RFC 3339 with a time zone. Must be later than `since`.
+          schema: { type: string, format: date-time }
+          example: "2026-12-27T00:00:00Z"
+        - name: before
+          in: query
+          description: The `next_cursor` of a previous response. Returns older articles, newest first. Send the same filters again. Cannot be combined with `after`.
+          schema: { type: string }
+          example: Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg
+        - name: after
+          in: query
+          description: The `latest_cursor` of a previous response. Returns articles that arrived later, oldest first. Send the same filters again. Cannot be combined with `before`.
+          schema: { type: string }
+          example: YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg
+        - name: limit
+          in: query
+          description: Articles per page. A value above your plan's maximum (Free 5, Dev 20, Pro 50) is lowered to it, so the default returns 5 on Free. A value above 50 is a 400. One request counts once, whatever the page size.
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+          example: 5
+      responses:
+        "200":
+          description: A page of articles.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewsList" }
+              example:
+                data:
+                  - id: 694dd1c5a1b2c3d4e5f60718
+                    title: Example central bank holds rates steady
+                    title_ko: 예시 중앙은행, 금리 동결
+                    title_ja: 例示中央銀行、金利を据え置き
+                    key_points:
+                      en: [The policy rate stays unchanged.]
+                      ko: [정책금리를 그대로 유지했다.]
+                      ja: [政策金利を据え置いた。]
+                    importance: 9
+                    sentiment: neutral
+                    symbols: [SPY]
+                    category: global
+                    breaking: true
+                    source: { id: byul-live, name: byul.ai, domain: byul.ai }
+                    url: https://byul.ai/news
+                    published_at: "2026-12-26T00:06:00.000Z"
+                    created_at: "2026-12-26T00:06:29.000Z"
+                next_cursor: Yi42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg
+                latest_cursor: YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg
+                has_more: true
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/news/{id}:
+    get:
+      tags: [News]
+      operationId: getNews
+      summary: Get one article
+      description: Returns one article by its `id`, with the same fields as in a list. Returns 404 if the article does not exist, was withdrawn, or is outside your plan's delay or history.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `id` of an article from a list response. 24 hexadecimal characters.
+          schema: { type: string, pattern: "^[0-9a-fA-F]{24}$" }
+          example: 694dd1c5a1b2c3d4e5f60718
+      responses:
+        "200":
+          description: The article.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewsItemResponse" }
+              example:
+                data:
+                  id: 694dd1c5a1b2c3d4e5f60719
+                  title: Example chipmaker raises full-year outlook
+                  title_ko: null
+                  title_ja: null
+                  key_points: null
+                  importance: 6
+                  sentiment: positive
+                  symbols: [NVDA]
+                  category: global
+                  breaking: false
+                  source: { id: example-news, name: Example News, domain: example.com }
+                  url: https://example.com/articles/1
+                  published_at: "2026-12-26T00:05:00.000Z"
+                  created_at: "2026-12-26T00:06:29.000Z"
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/sources:
+    get:
+      tags: [Compliance]
+      operationId: listSources
+      summary: List sources
+      description: |
+        The sources available right now and the text fields each one provides.
+        If a source you stored articles from is no longer listed, delete those articles within 24 hours.
+        Does not count toward your monthly quota.
+      responses:
+        "200":
+          description: Available sources.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceList" }
+              example:
+                data:
+                  - id: byul-live
+                    name: byul.ai
+                    domain: byul.ai
+                    fields: [title, title_translations, key_points]
+                  - id: example-news
+                    name: Example News
+                    domain: example.com
+                    fields: [title]
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/removals:
+    get:
+      tags: [Compliance]
+      operationId: listRemovals
+      summary: List withdrawn articles
+      description: |
+        Articles that were withdrawn, for example at a publisher's request. Delete your copies within 24 hours.
+        Check at least once a day.
+
+        Entries are kept for 7 days and cover articles from the 30 days before the withdrawal.
+        For older articles, compare the source of your stored articles with `GET /v1/sources`.
+        Does not count toward your monthly quota.
+      parameters:
+        - name: since
+          in: query
+          description: Only articles withdrawn at or after this time. RFC 3339 with a time zone. Defaults to everything kept.
+          schema: { type: string, format: date-time }
+          example: "2026-12-25T00:00:00Z"
+      responses:
+        "200":
+          description: Withdrawn articles, oldest withdrawal first.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RemovalList" }
+              example:
+                data:
+                  - id: 694dd1c5a1b2c3d4e5f60718
+                    removed_at: "2026-12-26T03:00:10.000Z"
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/data:
+    get:
+      tags: [Data]
+      operationId: listDatasets
+      summary: List datasets
+      description: |
+        The datasets you can read with `GET /v1/data/{dataset}`, with what each one covers, its limits and its source.
+        Available on every plan. Does not count toward your monthly quota.
+      responses:
+        "200":
+          description: Available datasets.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasetList" }
+              example:
+                data:
+                  - id: money-market-funds
+                    name: US money market fund assets
+                    description: Total assets of US money market funds at each month end, in millions of US dollars, for up to 24 months. Published about a month late. Has no ticker symbols.
+                    source:
+                      name: Office of Financial Research
+                      url: https://www.financialresearch.gov/money-market-funds/
+                      attribution: "Source: Office of Financial Research (OFR)"
+                    update_frequency: Monthly.
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/data/{dataset}:
+    get:
+      tags: [Data]
+      operationId: getDataset
+      summary: Get a dataset
+      description: |
+        Returns rows of one dataset. Available on every plan. Counts as 1 request.
+
+        Each dataset is the latest snapshot only. There is no history beyond what is described below and no paging.
+        If `has_more` is true, raise `limit` or narrow the result with `symbols`. The plan sets the largest `limit`,
+        and a higher `limit` is lowered to it.
+
+        | Dataset | Order | Know before you use it |
+        | --- | --- | --- |
+        | `institutional-trades` | Largest change first | Compares two quarter ends. Managers report up to 45 days after the quarter ends, so a row does not mean the manager is buying or selling now. Only selected managers, and at most the 12 largest changes of each. |
+        | `insider-trades` | Latest filing first | Open-market trades already made and later reported on Form 4. Filings from about the last 30 days. Purchases of $100,000 or more. Sales of $1,000,000 or more, or unplanned sales of at least 10% of the holding and $100,000. At most 120 rows. |
+        | `fails-to-deliver` | Largest balance first | Published about two weeks or more after the settlement date. Each quantity is an outstanding balance, so never add dates together. Only the 30 symbols with the largest balance on the latest date. |
+        | `treasury-auctions` | Latest auction first | 2, 5, 7, 10, 20 and 30-year notes and bonds, up to 12 auctions per term. No bills, TIPS or floating rate notes. |
+        | `money-market-funds` | Latest month first | Month-end totals, up to 24 months, published about a month late. |
+        | `crypto-fear-greed` | Latest day first | Past days are included when available. Some dates can be missing. |
+
+        Show the text in `dataset.source.attribution` with the data. For `crypto-fear-greed` the source requires it
+        right next to the value.
+
+        Prices, dollar values of trades and CUSIPs are not provided. If an update is late, the last good copy is
+        returned for up to 24 hours. Check `as_of` and `collected_at`.
+      parameters:
+        - name: dataset
+          in: path
+          required: true
+          description: The dataset id, one of the `id` values from `GET /v1/data`.
+          schema:
+            type: string
+            enum: [institutional-trades, insider-trades, fails-to-deliver, treasury-auctions, money-market-funds, crypto-fear-greed]
+          example: institutional-trades
+        - name: symbols
+          in: query
+          description: Comma-separated US ticker symbols, up to 20. Only for `institutional-trades`, `insider-trades` and `fails-to-deliver`. Other datasets return 400. Case and separators are ignored, so `BRK.B` and `BRK-B` are the same. An empty result means the symbol is not in this limited dataset.
+          schema: { type: string }
+          example: NVDA,BRK.B
+        - name: limit
+          in: query
+          description: Rows to return. A value above your plan's maximum (Free 5, Dev 20, Pro 50) is lowered to it, so the default returns 5 on Free. A value above 50 is a 400. There is no paging.
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+          example: 5
+      responses:
+        "200":
+          description: Rows of the dataset.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasetPage" }
+              example:
+                data:
+                  - symbol: XYZ
+                    manager: EXAMPLE CAPITAL LLC
+                    manager_cik: "1234567"
+                    change: reduced
+                    weight_change_pp: -2.1
+                    quarter: 2026Q3
+                    period_end: "2026-09-30"
+                    filed_date: "2026-11-13"
+                dataset:
+                  id: institutional-trades
+                  name: Institutional portfolio changes (Form 13F)
+                  description: How selected institutional managers changed their reported US stock positions between two quarter ends.
+                  source:
+                    name: U.S. Securities and Exchange Commission
+                    url: https://www.sec.gov/search-filings
+                    attribution: "Source: U.S. Securities and Exchange Commission (SEC)"
+                  update_frequency: Quarterly. Filings are due 45 days after the quarter ends.
+                as_of: "2026-09-30"
+                collected_at: "2026-12-26T09:15:00.000Z"
+                has_more: true
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/usage:
+    get:
+      tags: [Account]
+      operationId: getUsage
+      summary: Get usage
+      description: |
+        Your plan, limits and usage in the current period. Does not count toward your monthly quota,
+        and keeps working after the quota is used up.
+
+        The monthly period starts on your account's own date, not on the first of the month. `month.reset_at` is the exact time.
+      responses:
+        "200":
+          description: Current usage.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageResponse" }
+              example:
+                data:
+                  plan: dev
+                  minute: { limit: 30, remaining: 29, reset_at: "2026-12-26T00:01:00.000Z" }
+                  month: { limit: 10000, used: 1204, remaining: 8796, reset_at: "2027-01-01T00:00:00.000Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "`Authorization: Bearer <your API key>`"
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Alternative to the Authorization header. Keys in the URL are rejected.
+  headers:
+    RequestId:
+      description: Id of this request. Include it when you contact support.
+      schema: { type: string }
+      example: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    RateLimitLimit:
+      description: Requests allowed per minute on your plan.
+      schema: { type: integer }
+      example: 30
+    RateLimitRemaining:
+      description: Requests left in the current minute. Minutes are clock minutes in UTC.
+      schema: { type: integer }
+      example: 29
+    RateLimitReset:
+      description: Unix time in seconds when the current minute ends and the count starts again.
+      schema: { type: integer }
+      example: 1798243260
+    QuotaLimit:
+      description: Requests allowed in the current monthly period.
+      schema: { type: integer }
+      example: 10000
+    QuotaRemaining:
+      description: Requests left in the current monthly period.
+      schema: { type: integer }
+      example: 8796
+    QuotaReset:
+      description: Unix time in seconds when the monthly period ends. The period starts on your account's own date, not on the first of the month.
+      schema: { type: integer }
+      example: 1798761600
+    RetryAfter:
+      description: Seconds to wait before the next request. For `rate_limited` this is the time until the minute ends and equals `retry_after_seconds` in the body. For `quota_exceeded` it is the time until the monthly period ends, which can be days, so the body gives `reset_at` instead.
+      schema: { type: integer }
+      example: 42
+    ETag:
+      description: Send it back as `If-None-Match` to get a 304 when nothing changed. A 304 counts as a request.
+      schema: { type: string }
+      example: W/"Zk3vQ0p1c2hKQmRkYWJjZGVmZ2hpag"
+  responses:
+    NotModified:
+      description: Nothing changed since the response with this ETag. The body is empty.
+    BadRequest:
+      description: "A parameter is unknown or invalid. Codes: `invalid_parameter`, `invalid_cursor`, `key_in_query`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Bad Request
+            status: 400
+            code: invalid_parameter
+            detail: "`limit` must be an integer from 1 to 50."
+            parameter: limit
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    Unauthorized:
+      description: "The API key is missing, wrong or revoked. Code: `invalid_key`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Unauthorized
+            status: 401
+            code: invalid_key
+            detail: "The API key is missing or not valid. Send it as `Authorization: Bearer <key>`. Keys are created at https://www.byul.ai/developers/dashboard."
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    Forbidden:
+      description: "Your plan does not include this, or the request was sent to `http://`. Codes: `plan_required`, `https_required`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Forbidden
+            status: 403
+            code: plan_required
+            detail: "Your plan does not include this request. Do not retry. Plans: https://www.byul.ai/developers/dashboard."
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    NotFound:
+      description: "Not found. Code: `not_found`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Not Found
+            status: 404
+            code: not_found
+            detail: No article with this id is available on your plan.
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    TooManyRequests:
+      description: "The minute limit or the monthly quota is used up, or one IP address sent too many requests. Codes: `rate_limited`, `quota_exceeded`. `rate_limited` carries `retry_after_seconds`: wait that long and retry. `quota_exceeded` carries `reset_at`: do not retry before that time. The IP limit has no `X-RateLimit` headers."
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          examples:
+            rate_limited:
+              summary: Per-minute limit. Wait and retry.
+              value:
+                type: https://docs.byul.ai/errors
+                title: Too Many Requests
+                status: 429
+                code: rate_limited
+                detail: The per-minute request limit is reached. Wait `retry_after_seconds` seconds (same value as the Retry-After header), then retry.
+                retry_after_seconds: 42
+                request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+            quota_exceeded:
+              summary: Monthly quota. Do not retry before reset_at.
+              value:
+                type: https://docs.byul.ai/errors
+                title: Too Many Requests
+                status: 429
+                code: quota_exceeded
+                detail: "The monthly request quota is used up. Do not retry before the time in `reset_at`. Higher plans: https://www.byul.ai/developers/dashboard."
+                reset_at: "2027-01-01T00:00:00.000Z"
+                request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    InternalError:
+      description: "Something went wrong on our side. The request does not count toward your quota. Retry with an increasing wait. Code: `internal_error`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Internal Server Error
+            status: 500
+            code: internal_error
+            detail: Something went wrong on our side. Try again later.
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    Unavailable:
+      description: "Temporarily unavailable. The request does not count toward your quota. Wait `retry_after_seconds` and retry. Code: `temporarily_unavailable`."
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Service Unavailable
+            status: 503
+            code: temporarily_unavailable
+            detail: The service is temporarily unavailable. Wait `retry_after_seconds` seconds, then retry.
+            retry_after_seconds: 5
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+  schemas:
+    Index:
+      type: object
+      description: Addresses of everything this API offers. Returned by `GET /` without a key.
+      required: [name, docs, agent_guide, openapi, mcp, websocket, get_api_key]
+      properties:
+        name: { type: string, description: Name of this API. }
+        docs: { type: string, format: uri, description: Documentation for people. }
+        agent_guide: { type: string, format: uri, description: "One Markdown page for AI coding agents: endpoints, authentication, limits and common mistakes." }
+        openapi: { type: string, format: uri, description: This OpenAPI document as JSON. }
+        mcp: { type: string, format: uri, description: MCP server (Streamable HTTP). Send the API key as a Bearer token. }
+        websocket: { type: string, format: uri, description: WebSocket stream of new articles. Pro plan and above. }
+        get_api_key: { type: string, format: uri, description: Dashboard where API keys are created and plans are changed. }
+      example:
+        name: byul.ai Developer API
+        docs: https://docs.byul.ai
+        agent_guide: https://docs.byul.ai/ai-agents.md
+        openapi: https://data.byul.ai/openapi.json
+        mcp: https://data.byul.ai/mcp
+        websocket: wss://data.byul.ai/v1/stream
+        get_api_key: https://www.byul.ai/developers/dashboard
+    NewsItem:
+      type: object
+      description: One article. Headline and labels only, never the article body.
+      required:
+        [id, title, title_ko, title_ja, key_points, importance, sentiment, symbols, category, breaking, source, url, published_at, created_at]
+      properties:
+        id:
+          type: string
+          pattern: "^[0-9a-f]{24}$"
+          description: Stable article id. Deduplicate by this value.
+        title:
+          type: string
+          description: Headline in its original language, up to 300 characters. Show it unchanged.
+        title_ko:
+          type: [string, "null"]
+          description: Korean headline. Null if the source does not allow translations or there is none yet.
+        title_ja:
+          type: [string, "null"]
+          description: Japanese headline. Null if the source does not allow translations or there is none yet.
+        key_points:
+          description: Up to two short points per language, each up to 200 characters. Null if the source provides headlines only. `GET /v1/sources` shows which sources provide them.
+          oneOf:
+            - $ref: "#/components/schemas/KeyPoints"
+            - type: "null"
+        importance:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 10
+          description: Importance score from 0 to 10, set by byul.ai. Higher means more important. Null until the article is scored. An automated label, not advice.
+        sentiment:
+          type: [string, "null"]
+          description: "`positive`, `negative` or `neutral`, set by byul.ai. Null if there is no label. An automated label, not advice."
+        symbols:
+          type: array
+          items: { type: string }
+          description: Ticker symbols related to the article, in upper case. Korean stocks look like `005930.KS`. Can be empty.
+        category:
+          type: [string, "null"]
+          description: "Usually `global`, `crypto` or `korea`. Null if the article has no category. Other values can appear, so do not treat it as a closed list."
+        breaking:
+          type: boolean
+          description: True for breaking news.
+        source: { $ref: "#/components/schemas/ArticleSource" }
+        url:
+          type: string
+          format: uri
+          description: Link to show with the headline. The publisher's article, the post on X, or `https://byul.ai/news` for byul.ai breaking news.
+        published_at:
+          type: [string, "null"]
+          format: date-time
+          description: Publication time given by the source, in UTC. Can be missing or imprecise. Filters do not use it.
+        created_at:
+          type: [string, "null"]
+          format: date-time
+          description: When byul.ai received the article, in UTC. `since`, `until`, your plan's news history and the 60-minute delay on the Free plan use this time.
+      example:
+        id: 694dd1c5a1b2c3d4e5f60718
+        title: Example central bank holds rates steady
+        title_ko: 예시 중앙은행, 금리 동결
+        title_ja: 例示中央銀行、金利を据え置き
+        key_points:
+          en: [The policy rate stays unchanged.]
+          ko: [정책금리를 그대로 유지했다.]
+          ja: [政策金利を据え置いた。]
+        importance: 9
+        sentiment: neutral
+        symbols: [SPY]
+        category: global
+        breaking: true
+        source: { id: byul-live, name: byul.ai, domain: byul.ai }
+        url: https://byul.ai/news
+        published_at: "2026-12-26T00:06:00.000Z"
+        created_at: "2026-12-26T00:06:29.000Z"
+    KeyPoints:
+      type: object
+      description: Short points about the article in three languages. A language without points is an empty array.
+      required: [en, ko, ja]
+      example:
+        en: [The policy rate stays unchanged.]
+        ko: [정책금리를 그대로 유지했다.]
+        ja: [政策金利を据え置いた。]
+      properties:
+        en: { type: array, maxItems: 2, items: { type: string }, description: English. Can be empty. }
+        ko: { type: array, maxItems: 2, items: { type: string }, description: Korean. Can be empty. }
+        ja: { type: array, maxItems: 2, items: { type: string }, description: Japanese. Can be empty. }
+    ArticleSource:
+      type: object
+      required: [id, name, domain]
+      description: Where the article came from. Show `name` with the headline.
+      example: { id: cnbc, name: CNBC, domain: cnbc.com }
+      properties:
+        id: { type: string, description: Source id. Use it in the `source` filter. }
+        name: { type: string, description: "Name to display. For X posts this is the account, such as `@name (X)`." }
+        domain: { type: string, description: Domain of the source. }
+    NewsList:
+      type: object
+      description: One page of articles with the cursors to continue in either direction.
+      required: [data, next_cursor, latest_cursor, has_more]
+      properties:
+        data:
+          type: array
+          description: The articles. Newest first, or oldest first when you used `after`. Can be empty.
+          items: { $ref: "#/components/schemas/NewsItem" }
+        next_cursor:
+          type: [string, "null"]
+          description: Send as `before` to get older articles. Null when there are none, and always null when you used `after`.
+        latest_cursor:
+          type: string
+          description: Send as `after` to get articles that arrive later. Always present, even if `data` is empty.
+        has_more:
+          type: boolean
+          description: True if there may be more. Continue with `next_cursor`, or with `latest_cursor` when you used `after`.
+    NewsItemResponse:
+      type: object
+      description: One article wrapped in `data`.
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/NewsItem" }
+    Source:
+      type: object
+      description: A source whose articles are available now.
+      required: [id, name, domain, fields]
+      example: { id: byul-live, name: byul.ai, domain: byul.ai, fields: [title, title_translations, key_points] }
+      properties:
+        id: { type: string, description: "Use it in the `source` filter. `byul-live` is byul.ai breaking news and `x` is every post on X." }
+        name: { type: string, description: Name of the source. }
+        domain: { type: string, description: Domain of the source. }
+        fields:
+          type: array
+          description: "Text fields this source provides. `title_translations` means `title_ko` and `title_ja`. Without `key_points`, that field is null in its articles."
+          items: { type: string, enum: [title, title_translations, key_points] }
+    SourceList:
+      type: object
+      description: Every source available now.
+      required: [data]
+      properties:
+        data:
+          type: array
+          description: The sources. A source missing from this list is no longer available.
+          items: { $ref: "#/components/schemas/Source" }
+    Removal:
+      type: object
+      description: One withdrawn article. Delete your copy within 24 hours.
+      required: [id, removed_at]
+      example: { id: 694dd1c5a1b2c3d4e5f60718, removed_at: "2026-12-26T03:00:10.000Z" }
+      properties:
+        id: { type: string, description: Id of the withdrawn article. }
+        removed_at: { type: string, format: date-time, description: "When it was withdrawn, in UTC." }
+    RemovalList:
+      type: object
+      description: Withdrawn articles, oldest withdrawal first.
+      required: [data]
+      properties:
+        data:
+          type: array
+          description: The withdrawn articles. Empty when nothing was withdrawn.
+          items: { $ref: "#/components/schemas/Removal" }
+    DatasetInfo:
+      type: object
+      description: What one dataset is, where it comes from and how often it changes.
+      required: [id, name, description, source, update_frequency]
+      properties:
+        id:
+          type: string
+          description: Dataset id. Use it as `{dataset}` in `GET /v1/data/{dataset}`.
+          enum: [institutional-trades, insider-trades, fails-to-deliver, treasury-auctions, money-market-funds, crypto-fear-greed]
+        name: { type: string, description: Name of the dataset for display. }
+        description: { type: string, description: What the dataset covers and its limits. }
+        source:
+          type: object
+          description: The public body that publishes the original data.
+          required: [name, url, attribution]
+          properties:
+            name: { type: string, description: Name of the publishing body. }
+            url: { type: string, format: uri, description: Page of the original data. }
+            attribution: { type: string, description: Text to show with the data. }
+        update_frequency: { type: string, description: How often the original source publishes. }
+      example:
+        id: money-market-funds
+        name: US money market fund assets
+        description: Total assets of US money market funds at each month end, in millions of US dollars, for up to 24 months. Published about a month late. Has no ticker symbols.
+        source:
+          name: Office of Financial Research
+          url: https://www.financialresearch.gov/money-market-funds/
+          attribution: "Source: Office of Financial Research (OFR)"
+        update_frequency: Monthly.
+    DatasetList:
+      type: object
+      description: Every dataset you can read.
+      required: [data]
+      properties:
+        data:
+          type: array
+          description: The datasets, in a fixed order.
+          items: { $ref: "#/components/schemas/DatasetInfo" }
+    DatasetPage:
+      type: object
+      description: Rows of one dataset with the date they refer to. There is no cursor.
+      required: [data, dataset, as_of, collected_at, has_more]
+      properties:
+        data:
+          type: array
+          description: Rows. The shape depends on the dataset.
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/InstitutionalTrade"
+              - $ref: "#/components/schemas/InsiderTrade"
+              - $ref: "#/components/schemas/FailsToDeliver"
+              - $ref: "#/components/schemas/TreasuryAuction"
+              - $ref: "#/components/schemas/MoneyMarketFundAssets"
+              - $ref: "#/components/schemas/CryptoFearGreed"
+        dataset: { $ref: "#/components/schemas/DatasetInfo" }
+        as_of:
+          type: [string, "null"]
+          format: date
+          description: The date the data refers to, not the date you requested it. For `institutional-trades` this is the quarter end, for `insider-trades` the latest filing date.
+        collected_at:
+          type: [string, "null"]
+          format: date-time
+          description: When byul.ai last received the data, in UTC. Null if unknown.
+        has_more:
+          type: boolean
+          description: True if more rows match than were returned. Raise `limit` up to your plan's maximum or narrow with `symbols`.
+    InstitutionalTrade:
+      type: object
+      description: |
+        `institutional-trades`. One manager's change in one stock between the previous quarter end and `period_end`.
+        US common shares only, without options.
+      required: [symbol, manager, manager_cik, change, weight_change_pp, quarter, period_end, filed_date]
+      properties:
+        symbol: { type: string, description: US ticker symbol of the stock. }
+        manager: { type: string, description: Name of the filer as registered with the SEC. }
+        manager_cik: { type: string, description: SEC identifier (CIK) of the filer. Use it to look up the original filing. }
+        change:
+          type: string
+          enum: [new, increased, reduced, exited]
+          description: "Based on the number of shares. `new` means not held at the previous quarter end, `exited` means no longer held at `period_end`. Changes smaller than 5% are left out."
+        weight_change_pp:
+          type: number
+          description: Estimated effect of the trades on the manager's reported portfolio, in percentage points. Positive for `new` and `increased`, negative for `reduced` and `exited`. Calculated by byul.ai.
+        quarter: { type: string, pattern: "^[0-9]{4}Q[1-4]$", description: "Calendar quarter of `period_end`, such as `2026Q3`." }
+        period_end: { type: string, format: date, description: Quarter end the positions refer to. }
+        filed_date: { type: string, format: date, description: Date of the filing. }
+      example:
+        symbol: XYZ
+        manager: EXAMPLE CAPITAL LLC
+        manager_cik: "1234567"
+        change: reduced
+        weight_change_pp: -2.1
+        quarter: 2026Q3
+        period_end: "2026-09-30"
+        filed_date: "2026-11-13"
+    InsiderTrade:
+      type: object
+      description: "`insider-trades`. One open-market purchase or sale reported on Form 4."
+      required: [id, symbol, insider, role, side, planned, trade_date, filed_date, accession_number]
+      properties:
+        id: { type: string, description: Stable id of the reported trade. A filing can contain several. }
+        symbol: { type: string, description: US ticker symbol of the company. }
+        insider: { type: string, description: Name of the reporting person or entity as filed. }
+        role:
+          type: string
+          description: Relationship of the insider to the company. The most senior role when several apply.
+          enum: [ceo, cfo, officer, director, ten_percent_owner]
+        side: { type: string, enum: [buy, sell], description: "`buy` is an open-market purchase, `sell` an open-market sale." }
+        planned: { type: boolean, description: True if the filing mentions a pre-arranged Rule 10b5-1 trading plan. }
+        trade_date: { type: string, format: date, description: When the trade happened. }
+        filed_date: { type: string, format: date, description: When it was reported. }
+        accession_number: { type: string, pattern: "^[0-9]{10}-[0-9]{2}-[0-9]{6}$", description: SEC accession number of the filing. }
+      example:
+        id: 0001234567-26-000123:0
+        symbol: NVDA
+        insider: DOE JANE
+        role: director
+        side: sell
+        planned: true
+        trade_date: "2026-12-21"
+        filed_date: "2026-12-23"
+        accession_number: 0001234567-26-000123
+    FailsToDeliver:
+      type: object
+      description: "`fails-to-deliver`. Undelivered shares of one symbol."
+      required: [symbol, company_name, settlement_date, quantity, history]
+      properties:
+        symbol: { type: string, description: "Symbol as printed in the SEC file, usually without separators, such as `BRKB`." }
+        company_name: { type: [string, "null"], description: Name as printed in the SEC file. }
+        settlement_date: { type: string, format: date, description: Latest settlement date. }
+        quantity: { type: integer, minimum: 0, description: "Undelivered shares outstanding as of `settlement_date`. A balance, not a daily count." }
+        history:
+          type: array
+          description: Balances within the last 30 settlement dates, latest first. A missing date means no record, not zero. Do not add the quantities together.
+          items:
+            type: object
+            required: [settlement_date, quantity]
+            properties:
+              settlement_date: { type: string, format: date, description: Settlement date of this balance. }
+              quantity: { type: integer, minimum: 0, description: Undelivered shares outstanding on that date. }
+      example:
+        symbol: XYZ
+        company_name: EXAMPLE CORP COM
+        settlement_date: "2026-12-14"
+        quantity: 1520340
+        history:
+          - { settlement_date: "2026-12-14", quantity: 1520340 }
+          - { settlement_date: "2026-12-11", quantity: 1498221 }
+    TreasuryAuction:
+      type: object
+      description: "`treasury-auctions`. Result of one auction."
+      required:
+        [term_years, security_type, auction_date, issue_date, reopening, high_yield_pct, bid_to_cover, direct_bidders_pct, indirect_bidders_pct, primary_dealers_pct, offering_amount_billion_usd]
+      properties:
+        term_years: { type: integer, enum: [2, 5, 7, 10, 20, 30], description: Original term of the security in years. }
+        security_type: { type: string, enum: [note, bond], description: "`note` for terms up to 10 years, `bond` for 20 and 30 years." }
+        auction_date: { type: string, format: date, description: Day of the auction. }
+        issue_date: { type: [string, "null"], format: date, description: Day the security is issued. Null if not announced. }
+        reopening: { type: [boolean, "null"], description: True if the auction added to an existing security. Null if unknown. }
+        high_yield_pct: { type: [number, "null"], description: "Highest accepted yield, in percent. Null until results are published." }
+        bid_to_cover: { type: [number, "null"], description: Bids received divided by the amount accepted. Null until results are published. }
+        direct_bidders_pct: { type: [number, "null"], description: "Share of the competitive award that went to direct bidders, in percent." }
+        indirect_bidders_pct: { type: [number, "null"], description: "Share that went to indirect bidders, in percent." }
+        primary_dealers_pct: { type: [number, "null"], description: "Share that went to primary dealers, in percent." }
+        offering_amount_billion_usd: { type: [number, "null"], description: "Amount offered, in billions of US dollars." }
+      example:
+        term_years: 10
+        security_type: note
+        auction_date: "2026-12-10"
+        issue_date: "2026-12-15"
+        reopening: true
+        high_yield_pct: 4.52
+        bid_to_cover: 2.58
+        direct_bidders_pct: 21.4
+        indirect_bidders_pct: 67.9
+        primary_dealers_pct: 10.7
+        offering_amount_billion_usd: 39
+    MoneyMarketFundAssets:
+      type: object
+      description: "`money-market-funds`. Total assets of US money market funds at a month end."
+      required: [month, assets_million_usd]
+      properties:
+        month: { type: string, pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$", description: "Month the total refers to, as `YYYY-MM`." }
+        assets_million_usd: { type: number, description: Total assets in millions of US dollars. }
+      example:
+        month: 2026-11
+        assets_million_usd: 8629448
+    CryptoFearGreed:
+      type: object
+      description: "`crypto-fear-greed`. Index value of one day. Show `Source: alternative.me` right next to the value."
+      required: [date, value, classification]
+      properties:
+        date: { type: string, format: date, description: Day in UTC. }
+        value: { type: integer, minimum: 0, maximum: 100, description: "0 is extreme fear, 100 is extreme greed." }
+        classification: { type: string, enum: [extreme_fear, fear, neutral, greed, extreme_greed], description: Label of the value as published by the source. }
+      example:
+        date: "2026-12-26"
+        value: 15
+        classification: extreme_fear
+    UsageResponse:
+      type: object
+      description: Plan, limits and usage of the account that owns the key.
+      required: [data]
+      properties:
+        data:
+          type: object
+          description: The usage figures. Limits belong to the account, not to one key.
+          required: [plan, minute, month]
+          properties:
+            plan: { type: string, enum: [free, dev, pro, business], description: Plan of the account. }
+            minute:
+              type: object
+              description: The per-minute limit. Minutes are clock minutes in UTC.
+              required: [limit, remaining, reset_at]
+              properties:
+                limit: { type: integer, description: Requests allowed per minute. }
+                remaining: { type: integer, description: Requests left in the current minute. }
+                reset_at: { type: string, format: date-time, description: "When the current minute ends, in UTC." }
+            month:
+              type: object
+              description: The monthly quota. The period starts on the account's own date.
+              required: [limit, used, remaining, reset_at]
+              properties:
+                limit: { type: integer, description: Requests allowed in the current monthly period. }
+                used: { type: integer, description: Requests counted so far in the period. }
+                remaining: { type: integer, description: Requests left in the period. }
+                reset_at: { type: string, format: date-time, description: "When the period ends and `used` returns to 0, in UTC." }
+      example:
+        data:
+          plan: free
+          minute: { limit: 5, remaining: 4, reset_at: "2026-12-26T00:01:00.000Z" }
+          month: { limit: 50, used: 12, remaining: 38, reset_at: "2027-01-01T00:00:00.000Z" }
+    Problem:
+      type: object
+      description: |
+        RFC 9457 problem details. Branch on `code`, not on `detail`.
+        Retry only `rate_limited`, `temporarily_unavailable` and `internal_error`. If `retry_after_seconds` is present,
+        wait that long first. If `reset_at` is present, do not retry before that time.
+      required: [type, title, status, code, detail, request_id]
+      properties:
+        type: { type: string, format: uri, description: "Always `https://docs.byul.ai/errors`, the page that explains every `code`." }
+        title: { type: string, description: Name of the HTTP status. }
+        status: { type: integer, description: "The HTTP status, repeated in the body." }
+        code:
+          type: string
+          description: Stable name of the error. New values can be added, so treat an unknown one by its HTTP status.
+          enum:
+            - invalid_parameter
+            - invalid_cursor
+            - key_in_query
+            - invalid_key
+            - https_required
+            - plan_required
+            - not_found
+            - rate_limited
+            - quota_exceeded
+            - internal_error
+            - temporarily_unavailable
+        detail: { type: string, description: A sentence for people. The text can change. }
+        parameter: { type: string, description: The parameter that caused the error. Present only when one parameter did. }
+        retry_after_seconds: { type: integer, minimum: 1, description: "Seconds to wait before retrying. Present on `rate_limited` and `temporarily_unavailable`. Same value as the `Retry-After` header." }
+        reset_at: { type: string, format: date-time, description: "When the monthly quota resets, in UTC. Present on `quota_exceeded`. Do not retry before this time." }
+        request_id: { type: string, description: Id of the request. Also in the `X-Request-Id` header. Include it when you contact support. }
+      example:
+        type: https://docs.byul.ai/errors
+        title: Bad Request
+        status: 400
+        code: invalid_parameter
+        detail: "`limit` must be an integer from 1 to 50."
+        parameter: limit
+        request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162

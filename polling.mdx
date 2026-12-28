@@ -1,0 +1,160 @@
+---
+title: "Poll for new articles"
+sidebarTitle: "Polling"
+description: "Receive only what is new since your last request, with the after cursor of GET /v1/news."
+---
+
+Call `GET https://data.byul.ai/v1/news` with the header `Authorization: Bearer YOUR_API_KEY` and the `after` cursor. You receive only the articles that arrived since the last call. If nothing arrived, `data` is empty and you still get a cursor for next time.
+
+Each poll is one request, also when `data` is empty, so the interval decides the plan:
+
+| Interval | Requests in a 31-day month | Plan |
+| --- | --- | --- |
+| 5 minutes | 8,928 | Dev (10,000 a month) |
+| 1 minute | 44,640 | Pro (1,000,000 a month) |
+| 5 seconds | 535,680 | Pro |
+
+Free has 50 requests a month and delays news by 60 minutes, so it cannot run a polling loop. On Pro, [WebSocket](/websocket) delivers each article without polling, and its messages are not counted.
+
+## How polling works
+
+1. Call `GET /v1/news` without `after`. Save `latest_cursor`.
+2. After the interval, send the saved cursor as `after`, with the same filters. New articles come oldest first. Save the new `latest_cursor`, even if `data` is empty.
+3. If `has_more` is `true` on a request with `after`, call again right away with the new `latest_cursor`.
+
+## Example
+
+This prints new articles with an importance of 7 or higher. With `INTERVAL = 60` it needs Pro. Set it to 300 for Dev.
+
+<CodeGroup>
+```python Python
+# pip install requests
+import os
+import time
+
+import requests
+
+URL = "https://data.byul.ai/v1/news"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+INTERVAL = 60  # seconds. 60 needs Pro. On Dev use 300
+
+cursor = None
+seen = set()
+
+while True:
+    params = {"min_importance": 7}
+    if cursor:
+        params["after"] = cursor
+
+    try:
+        res = requests.get(URL, headers=HEADERS, params=params, timeout=10)
+    except requests.RequestException:
+        time.sleep(INTERVAL)
+        continue
+
+    if not res.ok:
+        code = res.json().get("code") if "json" in res.headers.get("Content-Type", "") else None
+        if code == "invalid_cursor":
+            cursor = None  # start again; `seen` removes the repeats
+            continue
+        if code == "quota_exceeded" or res.status_code not in (429, 500, 502, 503, 504):
+            raise SystemExit(f"{res.status_code} {res.text}")
+        time.sleep(int(res.headers.get("Retry-After", INTERVAL)))
+        continue
+
+    page = res.json()
+    # Without `after`, articles come newest first.
+    articles = page["data"] if cursor else page["data"][::-1]
+    for article in articles:
+        if article["id"] in seen:
+            continue
+        seen.add(article["id"])
+        print(article["title"], "|", article["source"]["name"], "|", article["url"])
+
+    catching_up = cursor is not None and page["has_more"]
+    cursor = page["latest_cursor"]
+    if not catching_up:
+        time.sleep(INTERVAL)
+```
+
+```javascript JavaScript
+// Node.js 18 or later. Save as poll.mjs
+const URL_BASE = "https://data.byul.ai/v1/news";
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+const INTERVAL = 60; // seconds. 60 needs Pro. On Dev use 300
+
+let cursor = null;
+const seen = new Set();
+
+while (true) {
+  const params = new URLSearchParams({ min_importance: "7" });
+  if (cursor) params.set("after", cursor);
+
+  let res;
+  try {
+    res = await fetch(`${URL_BASE}?${params}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    await sleep(INTERVAL);
+    continue;
+  }
+
+  if (!res.ok) {
+    const { code } = await res.json().catch(() => ({}));
+    if (code === "invalid_cursor") {
+      cursor = null; // start again; `seen` removes the repeats
+      continue;
+    }
+    if (
+      code === "quota_exceeded" ||
+      ![429, 500, 502, 503, 504].includes(res.status)
+    ) {
+      throw new Error(`${res.status} ${code}`);
+    }
+    await sleep(Number(res.headers.get("Retry-After") ?? INTERVAL));
+    continue;
+  }
+
+  const page = await res.json();
+  // Without `after`, articles come newest first.
+  const articles = cursor ? page.data : page.data.reverse();
+  for (const article of articles) {
+    if (seen.has(article.id)) continue;
+    seen.add(article.id);
+    console.log(article.title, "|", article.source.name, "|", article.url);
+  }
+
+  const catchingUp = cursor !== null && page.has_more;
+  cursor = page.latest_cursor;
+  if (!catchingUp) await sleep(INTERVAL);
+}
+```
+</CodeGroup>
+
+The example keeps its state in memory. To continue after a restart, store the cursor and the recent ids. The [Slack alerts recipe](/recipes/slack-alerts) and [Save news to a database](/recipes/realtime-to-database#version-2-polling) do that.
+
+## What the loop must handle
+
+| Case | What to do |
+| --- | --- |
+| The same article arrives twice | It can happen. Remember the `id` values you handled and skip repeats |
+| `has_more` is `true` | More new articles are waiting than one page holds: 20 on Dev, 50 on Pro. Call again right away. Each call is one request, so on Dev add a filter such as `min_importance` to keep pages small |
+| `400` `invalid_cursor` | Start again without a cursor |
+| `429` `rate_limited` | Wait for the seconds in `Retry-After`, then continue with the same cursor |
+| `429` `quota_exceeded` | Stop. The monthly quota is used up until the Unix time in `X-Quota-Reset` |
+| `500`, `503` or no response | Wait, then send the same request again |
+
+A `429` does not count toward your monthly quota. See [Rate limits](/rate-limits#two-kinds-of-429).
+
+## Know what can be missed
+
+- **News scored late.** Importance is sometimes added or raised after an article arrives. A recent article then appears once more in `after` results, so you still get it when you use `min_importance`. Changes to older articles are not sent again.
+- **Long breaks.** If you stop polling for longer than your plan's news history, which is 7 days on Dev and 365 days on Pro, older articles are skipped.
+
+## How often to poll
+
+- Polling faster than every 5 seconds gains little. A news list can be cached for 5 seconds (`Cache-Control: private, max-age=5`), and a `304` after `If-None-Match` still counts as one request.
+- On Dev, 5 minutes leaves about 1,000 requests a month for catch-up pages and other calls.

@@ -1,0 +1,354 @@
+---
+title: "WebSocket으로 실시간 받기"
+description: "새 뉴스를 들어오는 대로 받고, 끊긴 뒤에도 이어 받습니다."
+---
+
+`wss://data.byul.ai/v1/stream`에 헤더 `Authorization: Bearer YOUR_API_KEY`를 넣어 연결하고 `subscribe` 메시지를 보내면, byul.ai가 새 뉴스를 JSON으로 보냅니다.
+
+- 요금제는 Pro(동시 3연결)와 Business(동시 10연결)입니다. Free와 Dev에서는 연결할 때 `403` `plan_required`가 옵니다. 그때는 [폴링](/ko/polling)을 쓰세요.
+- 메시지는 월 사용량에 들어가지 않습니다. 연결을 시도할 때마다 분당 한도에서 1회로 셉니다.
+- 양쪽이 보내는 모든 메시지는 `type` 필드가 있는 JSON 객체입니다.
+
+## 연결하기
+
+키는 다음 중 한 가지 방법으로 보냅니다.
+
+| 방법 | 값 |
+| --- | --- |
+| 연결할 때 헤더 | `Authorization: Bearer YOUR_API_KEY` 또는 `X-API-Key: YOUR_API_KEY` |
+| 연결 후 5초 안에 첫 메시지 | `{ "type": "auth", "key": "YOUR_API_KEY" }`. 브라우저 `WebSocket` API처럼 헤더를 넣을 수 없는 클라이언트가 씁니다 |
+
+URL에는 매개변수를 넣을 수 없습니다. URL에 키를 넣으면 맞는 키라도 `400` `key_in_query`로 거부합니다.
+
+키가 확인되면 한도가 담긴 `ready`가 옵니다.
+
+```json
+{
+  "type": "ready",
+  "connection_id": "conn_3f9a1c0b7d2e4f5a6b",
+  "plan": "pro",
+  "limits": {
+    "connections": 3,
+    "subscriptions_per_connection": 10,
+    "symbols_per_subscription": 100,
+    "resume_max_items": 500,
+    "resume_max_age_seconds": 86400,
+    "news_delay_seconds": 0
+  },
+  "heartbeat_seconds": 30
+}
+```
+
+## 구독하기
+
+구독하기 전에는 뉴스가 오지 않습니다.
+
+```json
+{
+  "type": "subscribe",
+  "id": "chips",
+  "channel": "news",
+  "filter": { "symbols": ["NVDA", "AMD"], "min_importance": 7 }
+}
+```
+
+- `id`는 꼭 있어야 하며 직접 정합니다. 영문자, 숫자, `_`, `.`, `:`, `-`로 1~64자입니다. 이 구독의 모든 메시지에 같은 `id`가 붙습니다.
+- `channel`은 항상 `news`입니다.
+- `filter`는 생략할 수 있고, 생략하면 모든 뉴스가 옵니다. 조건을 여러 개 넣으면 모두 맞는 뉴스만 옵니다.
+- `after`는 생략할 수 있습니다. [이어 받기](#끊긴-뒤-이어-받기)를 시작할 커서입니다.
+
+| `filter`의 키 | 값 |
+| --- | --- |
+| `symbols` | 종목 코드 배열. 1~100개. 하나라도 나오면 맞는 것으로 봅니다 |
+| `category` | `global`, `crypto`, `korea` |
+| `min_importance` | 0~10의 숫자 |
+| `source` | [`GET /v1/sources`](/ko/api-reference/compliance/list-sources)에 있는 출처 id 배열 |
+| `breaking` | `true`면 속보만, `false`면 속보 제외 |
+
+여기서는 `symbols`와 `source`가 배열입니다. REST에서는 쉼표로 이은 글자입니다. `since`와 `until`은 없습니다. 구독은 지금부터, 또는 커서부터 시작합니다.
+
+`{ "type": "unsubscribe", "id": "chips" }`를 보내면 `unsubscribed`가 오고, `{ "type": "ping", "id": "p1" }`을 보내면 같은 `id`가 담긴 `pong`이 옵니다. `ping`의 `id`는 생략할 수 있습니다. 필터를 바꾸려면 `unsubscribe`를 보낸 뒤 다시 구독합니다.
+
+## 받는 메시지
+
+| `type` | 뜻 |
+| --- | --- |
+| `ready` | 키가 확인됐습니다. 한도가 들어 있습니다 |
+| `subscribed` | 구독이 시작됐습니다. `cursor`가 있습니다 |
+| `news.created` | 필터에 맞는 새 뉴스입니다. 나중에야 `min_importance`를 넘은 뉴스도 이때 옵니다 |
+| `news.updated` | 이미 받은 뉴스에 중요도가 붙었거나 중요도가 올랐습니다 |
+| `news.removed` | 뉴스가 내려갔습니다. 저장한 사본을 24시간 안에 지웁니다 |
+| `resume_gap` | 놓친 뉴스를 다 보내지 못했습니다. [끊긴 뒤 이어 받기](#끊긴-뒤-이어-받기)를 보세요 |
+| `reconnect` | 서버가 곧 연결을 닫습니다. `delay_ms`밀리초 뒤에 다시 연결합니다 |
+| `error` | 문제가 생겼습니다. [열린 연결에서 오는 오류](#열린-연결에서-오는-오류)를 보세요 |
+
+새로운 메시지 종류가 추가될 수 있습니다. 모르는 종류는 무시하세요.
+
+뉴스는 아래처럼 옵니다. 바깥 `id`는 구독이고 `data.id`는 뉴스입니다. `data`는 [뉴스 객체](/ko/news-object)입니다. 뉴스 하나가 구독 두 개에 맞으면 구독마다 한 번씩 옵니다. 번역 제목이나 요점만 나중에 붙은 경우에는 메시지가 오지 않습니다.
+
+```json
+{
+  "type": "news.created",
+  "id": "chips",
+  "cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "data": {
+    "id": "694dd1c5a1b2c3d4e5f60719",
+    "title": "Example chipmaker raises full-year outlook",
+    "title_ko": null,
+    "title_ja": null,
+    "key_points": null,
+    "importance": 7,
+    "sentiment": "positive",
+    "symbols": ["NVDA"],
+    "category": "global",
+    "breaking": false,
+    "source": { "id": "example-news", "name": "Example News", "domain": "example.com" },
+    "url": "https://example.com/articles/1",
+    "published_at": "2026-12-26T00:05:00.000Z",
+    "created_at": "2026-12-26T00:06:29.000Z"
+  }
+}
+```
+
+`news.removed`는 구독이 아니라 연결에 옵니다. 한 번에 최대 100건이고, 받은 적 없는 뉴스가 섞일 수 있습니다.
+
+```json
+{
+  "type": "news.removed",
+  "data": [
+    { "id": "694dd1c5a1b2c3d4e5f60718", "removed_at": "2026-12-26T03:00:10.000Z" }
+  ]
+}
+```
+
+## 끊긴 뒤 이어 받기
+
+1. 구독마다 마지막으로 받은 `cursor`를 저장합니다. 아직 뉴스를 받지 못했다면 `subscribed`에 있는 값을 씁니다.
+2. 다시 연결하고, 같은 필터로 구독하면서 커서를 `after`에 넣습니다. 놓친 뉴스가 들어온 순서대로 온 뒤 새 뉴스가 이어집니다.
+3. 같은 뉴스가 두 번 올 수 있고, 이미 받은 뉴스가 `news.created`로 다시 올 수도 있습니다. `data.id`를 기준으로 저장하고 덮어씁니다.
+
+```json
+{
+  "type": "subscribe",
+  "id": "chips",
+  "channel": "news",
+  "filter": { "symbols": ["NVDA", "AMD"], "min_importance": 7 },
+  "after": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg"
+}
+```
+
+최대 500건, 24시간까지 이어 받을 수 있습니다. 넘으면 `resume_gap`이 옵니다.
+
+```json
+{
+  "type": "resume_gap",
+  "id": "chips",
+  "reason": "too_many",
+  "cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg"
+}
+```
+
+| `reason` | 무슨 일이 있었나 |
+| --- | --- |
+| `too_many` | 앞부분만 최대 500건까지 보냈고 나머지는 보내지 않았습니다 |
+| `too_old` | 커서가 24시간보다 오래됐습니다. 놓친 뉴스를 하나도 보내지 않았습니다 |
+| `unavailable` | 서버가 나머지를 읽지 못했습니다 |
+
+나머지는 같은 필터로 `GET /v1/news`를 호출하면서 `after`에 이 `cursor`를 넣어 받고, `has_more`가 `false`가 될 때까지 새 `latest_cursor`로 반복합니다. 이 요청은 월 사용량에 들어갑니다. 그동안에도 새 뉴스는 연결로 계속 오므로, 그 커서와 따라잡는 중인 커서를 따로 관리하세요.
+
+끊긴 동안 내려간 뉴스는 `news.removed`로 옵니다. 이 목록은 7일 동안만 유지합니다. 더 오래 끊겨 있었다면 [내려간 뉴스 삭제하기](/ko/sources-and-terms#내려간-뉴스는-24시간-안에-삭제하기)를 따르세요.
+
+## 예제
+
+Pro나 Business가 필요합니다. 중요도 7 이상인 NVDA 뉴스를 모읍니다. 끊기면 이어 받고, 빈 구간이 생기면 나머지를 REST로 읽고, 키나 요금제가 문제면 멈춥니다.
+
+```javascript Node.js
+// Node.js 18 이상. npm install ws. stream.mjs로 저장
+import WebSocket from "ws";
+
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+const articles = new Map();
+let cursor; // 재시작한 뒤에도 이어 받으려면 파일에 저장한다
+let backoff = 1; // 초
+
+function save(article) {
+  articles.set(article.id, article);
+  console.log(article.title_ko ?? article.title, "|", article.source.name, "|", article.url);
+}
+
+function connect() {
+  const ws = new WebSocket("wss://data.byul.ai/v1/stream", { headers });
+  let stop = false;
+  let wait; // 서버가 기다릴 시간을 알려 줬을 때(초)
+  let timer;
+
+  // 서버가 30초마다 ping을 보낸다. 조용하면 끊긴 것이다
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ws.terminate(), 75_000);
+  };
+  alive();
+  ws.on("ping", alive);
+
+  // 연결되기 전에 거부됨
+  ws.on("unexpected-response", (_, res) => {
+    console.error("Refused with HTTP", res.statusCode);
+    stop = res.statusCode < 500 && res.statusCode !== 429;
+    if (res.statusCode === 429) wait = Number(res.headers["retry-after"] ?? 60);
+    ws.terminate();
+  });
+
+  ws.on("message", (raw) => {
+    const message = JSON.parse(raw);
+    switch (message.type) {
+      case "ready":
+        backoff = 1;
+        ws.send(
+          JSON.stringify({
+            type: "subscribe",
+            id: "nvda",
+            channel: "news",
+            filter: { symbols: ["NVDA"], min_importance: 7 },
+            after: cursor, // undefined면 빠진다
+          }),
+        );
+        break;
+      case "subscribed":
+        cursor = message.cursor;
+        break;
+      case "news.created":
+      case "news.updated":
+        save(message.data);
+        cursor = message.cursor;
+        break;
+      case "news.removed":
+        for (const { id } of message.data) articles.delete(id);
+        break;
+      case "resume_gap":
+        catchUp(message.cursor).catch((error) => console.error(error.message));
+        break;
+      case "reconnect":
+        wait = message.delay_ms / 1000;
+        break;
+      case "error":
+        console.error(message.code, message.detail);
+        wait = message.retry_after_seconds;
+        if (message.id === undefined) break; // 구독과 관계없는 오류
+        // 구독이 시작되지 않았다
+        if (message.code === "invalid_cursor") cursor = undefined;
+        else if (message.code !== "temporarily_unavailable") stop = true;
+        ws.close();
+    }
+  });
+
+  ws.on("error", (error) => console.error(error.message));
+
+  ws.on("close", (code) => {
+    clearTimeout(timer);
+    if (stop || [4400, 4401, 4403].includes(code)) {
+      console.error("Stopped. Fix the key, the plan or the request first.");
+      return;
+    }
+    if (code === 4429) wait ??= 60;
+    setTimeout(connect, (wait ?? backoff) * 1000);
+    backoff = Math.min(backoff * 2, 60);
+  });
+}
+
+async function catchUp(after) {
+  for (;;) {
+    const params = new URLSearchParams({
+      symbols: "NVDA",
+      min_importance: "7",
+      limit: "50",
+      after,
+    });
+    const res = await fetch(`https://data.byul.ai/v1/news?${params}`, {
+      headers,
+    }).catch(() => null);
+    if (!res) {
+      await sleep(5); // 네트워크 오류
+      continue;
+    }
+    const body = await res.json();
+    if (res.ok) {
+      body.data.forEach(save);
+      after = body.latest_cursor;
+      if (!body.has_more) return;
+    } else if (body.code === "rate_limited" || res.status >= 500) {
+      await sleep(Number(res.headers.get("Retry-After") ?? 5));
+    } else {
+      throw new Error(`Catch-up stopped at ${after}: ${body.code}`);
+    }
+  }
+}
+
+connect();
+```
+
+이 예제는 상태를 메모리에만 둡니다. 같은 동작을 Python으로 하면서 커서, 뉴스, 중단된 따라잡기를 SQLite에 저장하는 코드는 [뉴스를 DB에 저장하기](/ko/recipes/realtime-to-database#방식-1-websocket)의 `stream_to_db.py`입니다.
+
+## 연결이 거부될 때
+
+서버는 HTTP로 답하며 [오류 형식은 REST](/ko/errors)와 같습니다. 클라이언트 라이브러리가 연결 실패로만 알려 줄 수 있으니 HTTP 상태를 읽으세요.
+
+| 상태 | `code` | 할 일 |
+| --- | --- | --- |
+| 400 | `key_in_query`, `invalid_parameter` | URL에서 `?` 뒤를 모두 지웁니다 |
+| 401 | `invalid_key` | 키를 확인합니다. 같은 키로 다시 시도하지 않습니다 |
+| 403 | `plan_required` | WebSocket이 있는 요금제를 씁니다. 다시 시도하지 않습니다 |
+| 404 | `not_found` | 경로를 확인합니다 |
+| 429 | `rate_limited` | `Retry-After`초만큼 기다립니다 |
+| 429 | `connection_limit` | 다른 연결을 먼저 닫습니다. `Retry-After`는 없습니다 |
+| 503 | `temporarily_unavailable` | `Retry-After`초만큼 기다립니다 |
+
+## 연결이 닫힐 때
+
+| 종료 코드 | 이유 | 할 일 |
+| --- | --- | --- |
+| 1012 | `server_restart`, `plan_changed` | `reconnect` 메시지의 `delay_ms`만큼 기다린 뒤 다시 연결하고 `after`로 이어 받습니다 |
+| 1006 | 없음. 네트워크가 끊겼거나, ping에 두 번 답이 없었거나, 프로그램이 읽는 속도가 너무 느렸습니다 | 다시 연결합니다. 실패할 때마다 간격을 늘립니다 |
+| 1009 | 없음. 16 KB가 넘는 메시지를 보냈습니다 | 메시지를 줄입니다 |
+| 4400 | `invalid_message`, `invalid_parameter` | 첫 메시지를 고칩니다 |
+| 4401 | `invalid_key`, `not_authenticated`, `auth_timeout` | 키를 확인합니다. 같은 키로 다시 시도하지 않습니다 |
+| 4403 | `plan_required` | WebSocket이 있는 요금제를 씁니다 |
+| 4429 | `connection_limit`, `too_many_messages`, `rate_limited` | 연결이나 메시지를 줄입니다. 기다린 뒤 다시 연결합니다 |
+| 4503 | `temporarily_unavailable` | 5초 뒤에 다시 연결합니다. 실패할 때마다 간격을 늘립니다 |
+
+- 4400부터 4503까지의 종료 코드 앞에는 같은 이유가 `code`에 담긴 `error` 메시지가 먼저 옵니다.
+- 서버는 30초마다 WebSocket ping을 보냅니다. 대부분의 라이브러리가 알아서 답합니다. 1분 넘게 ping이 오지 않으면 끊긴 것으로 보고 다시 연결하세요.
+- 키가 폐기되거나 요금제에서 WebSocket이 빠지면 열린 연결도 약 1분 안에 닫힙니다.
+
+## 열린 연결에서 오는 오류
+
+구독 요청이 잘못돼도 연결은 닫히지 않습니다. 요청의 `id`가 올바르면 그 `id`가 담긴 `error`가 옵니다.
+
+```json
+{
+  "type": "error",
+  "id": "chips",
+  "code": "invalid_parameter",
+  "detail": "`filter.min_importance` must be a number from 0 to 10.",
+  "parameter": "filter.min_importance"
+}
+```
+
+| `code` | 뜻 |
+| --- | --- |
+| `invalid_message` | 메시지가 JSON 객체가 아니거나 모르는 `type`입니다 |
+| `invalid_parameter` | 모르는 필드이거나 값이 잘못됐습니다. `parameter`를 보세요 |
+| `invalid_cursor` | `after`가 올바른 커서가 아닙니다. 빼고 다시 구독합니다 |
+| `duplicate_subscription` | 이 연결에서 이미 쓰는 `id`입니다 |
+| `subscription_limit` | 이 연결의 구독이 이미 10개입니다 |
+| `not_found` | 이 `id`의 구독이 없습니다 |
+| `already_authenticated` | `auth`를 두 번 보냈습니다 |
+| `temporarily_unavailable` | 구독을 시작하지 못했습니다. 몇 초 뒤 다시 시도합니다 |
+
+## 한도
+
+- 연결 수는 계정 단위로 셉니다. Pro 3개, Business 10개입니다. IP 하나에서는 동시에 60개까지 엽니다.
+- 연결 하나에 구독 10개, 구독 하나에 종목 100개까지입니다.
+- 메시지는 초당 10개, 순간 최대 30개까지 보낼 수 있고 하나의 크기는 16 KB까지입니다.
+- 읽지 않고 쌓인 데이터가 1 MB를 넘으면 연결을 끊습니다.

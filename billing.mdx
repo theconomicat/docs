@@ -1,0 +1,78 @@
+---
+title: "Billing"
+description: "Monthly and yearly billing, plan changes, cancellation, failed payments and refunds."
+---
+
+Dev and Pro are subscriptions, billed monthly or yearly. Subscribe, change and cancel in the [developer dashboard](https://www.byul.ai/developers/dashboard). Business is by inquiry: email [owner@byul.ai](mailto:owner@byul.ai).
+
+| | Dev | Pro |
+| --- | --- | --- |
+| Monthly | $19 | $99 |
+| Yearly | $190 | $990 |
+
+- Yearly billing costs ten monthly payments, so two months are free.
+- The monthly request quota is the same on both, and it resets every month on yearly billing too.
+- The payment page is run by Creem, our payment provider. Tax may be added. It uses the email address of your Google or Apple sign-in, and you cannot change it there.
+- The API subscription is separate from the byul.ai app plans. Cancelling or refunding one does not change the other.
+- The [terms of service](https://www.byul.ai/developers/terms) apply to every plan.
+
+## Upgrade
+
+Moving from Dev to Pro or from monthly to yearly billing is done in the dashboard and takes effect right away.
+
+| Change | What you pay | Next payment | Usage count |
+| --- | --- | --- | --- |
+| Dev to Pro, same billing period | The difference for the rest of the period | Same date as before | Continues. 1,204 requests used on Dev count toward the Pro quota |
+| Monthly to yearly | The full yearly price. The unused part of your monthly payment is refunded to your card | One year from the switch | Starts again at 0 |
+
+- You cannot upgrade while a payment is overdue or a cancellation is scheduled. Update your card or resume the subscription in the billing portal first.
+
+## Move to a lower plan or to monthly billing
+
+There is no direct change from Pro to Dev or from yearly to monthly. Cancel, wait until the paid period ends, then subscribe to the plan you want.
+
+## Cancel
+
+Cancel in the dashboard. Your plan keeps working until the end of the month or year you paid for. Then your account moves to Free, and you are not charged again.
+
+- The billing portal, where you change your card, can also list a byul.ai app plan bought on the web with the same email. Check which subscription you are cancelling.
+- If a payment is overdue when you cancel, there is no paid time left, so the subscription ends right away.
+- Deleting your byul.ai account does not cancel the API subscription, and a later sign-in creates a new account that is not linked to it. Cancel first. If you have already deleted the account, email [owner@byul.ai](mailto:owner@byul.ai) from the address you paid with.
+
+## Failed payments
+
+If a renewal payment fails, your plan keeps working for 3 days after the end of the paid period. Then your account moves to Free. When the payment goes through after you update your card in the billing portal, your plan comes back by itself.
+
+## Refunds
+
+The same rules apply to monthly and yearly payments. The 10% is always of one month's quota.
+
+| Payment | When you get a full refund |
+| --- | --- |
+| Your first payment, monthly or yearly | You ask within 7 days of paying and have used 10% or less of the monthly quota |
+| A renewal | You ask within 7 days of the renewal and have not used the API since it |
+| An upgrade charge within the same billing period | You ask within 7 days of the upgrade and that month's usage is 10% or less of the new plan's monthly quota. You return to your previous plan |
+| A switch from monthly to yearly | You ask within 7 days of the switch and have used 10% or less of the new plan's monthly quota since then. You return to monthly billing, and one month is charged on that day |
+| A duplicate or incorrect charge | Always |
+
+These conditions do not limit the refund rights you have by law. To ask for a refund, email [owner@byul.ai](mailto:owner@byul.ai) from the address you paid with.
+
+- After a full refund, your account moves to Free right away. After a partial refund, your plan stays.
+- A refund does not always end the subscription. Cancel it too if you do not want the next payment.
+- If you dispute a payment with your bank, your account moves to Free until the dispute is resolved.
+
+## When your usage resets
+
+| Plan | Monthly period |
+| --- | --- |
+| Free | From the day of the month you signed up to the same day of the next month |
+| Dev and Pro, monthly | From one billing date to the next |
+| Dev and Pro, yearly | One month at a time, counted from the billing date |
+
+The count starts at 0 at each reset. An upgrade within the same billing period does not reset it, and unused requests do not carry over. [`GET /v1/usage`](/api-reference/account/get-usage) and the `X-Quota-Reset` header give the exact reset time.
+
+## When your account moves to Free
+
+The [Free limits](/plans) apply right away: 50 requests a month, 5 a minute, 5 articles per request, news delayed by 60 minutes and 24 hours of news history. WebSocket connections close.
+
+Your existing keys keep working and share the Free limits. Because Free allows one key, you can create a new key only after you have no active keys left.

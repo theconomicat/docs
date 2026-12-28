@@ -1,0 +1,116 @@
+---
+title: "Example prompts"
+description: "Questions to ask by use, and the tool each one calls."
+---
+
+Ask in your own words. The assistant picks the tool and fills in the parameters. The calls on this page are what an assistant typically sends. Yours may differ a little, for example in `limit`.
+
+## Check the connection
+
+Start with this one. It works on every plan and does not use your monthly quota.
+
+| Ask | Tool call |
+| --- | --- |
+| "How many byul.ai requests do I have left this month?" | `get_usage` |
+
+If the answer shows your plan and a number, the connection works.
+
+## What is happening now
+
+| Ask | Tool call |
+| --- | --- |
+| "What is the most important market news right now? Name each source and link it." | `get_latest_news` with `min_importance: 7` |
+| "Give me the latest 10 headlines." | `get_latest_news` with `limit: 10` |
+| "Any breaking news in the last hour?" | `get_latest_news` with `breaking_only: true` |
+| "Any breaking crypto news with importance 7 or higher?" | `get_latest_news` with `category: "crypto"`, `min_importance: 7`, `breaking_only: true` |
+| "What happened in Korean markets today? Answer in Korean." | `get_latest_news` with `category: "korea"` |
+
+## A company or a ticker
+
+| Ask | Tool call |
+| --- | --- |
+| "Find news about NVDA from the last 24 hours and link each source." | `search_news` with `symbols: ["NVDA"]` and `since` |
+| "What is the news on Apple and Microsoft this week?" | `search_news` with `symbols: ["AAPL", "MSFT"]` and `since` |
+| "Only the important Tesla news, importance 7 or higher." | `search_news` with `symbols: ["TSLA"]`, `min_importance: 7` |
+| "Show me more." | `search_news` with the same filters and `cursor` |
+
+You can say the company name. The assistant turns it into a ticker. If it picks the wrong one, give the ticker yourself.
+
+## A time range or a source
+
+| Ask | Tool call |
+| --- | --- |
+| "What moved crypto between 9:00 and 12:00 UTC today?" | `search_news` with `category: "crypto"`, `since`, `until` |
+| "Show me CNBC headlines only." | `search_news` with `source: "cnbc"` |
+| "Important world market news from yesterday, in New York time." | `search_news` with `category: "global"`, `min_importance`, `since`, `until` |
+
+Say the time zone. Without one, the assistant has to guess.
+
+## Market data
+
+| Ask | Tool call |
+| --- | --- |
+| "What market datasets does byul.ai have?" | `list_datasets` |
+| "Which large managers reported a change in NVDA last quarter? Give the quarter end and the source." | `get_market_data` with `dataset: "institutional-trades"`, `symbols: ["NVDA"]` |
+| "Have any insiders traded NVDA recently?" | `get_market_data` with `dataset: "insider-trades"`, `symbols: ["NVDA"]` |
+| "Which stocks have the largest fails-to-deliver balance?" | `get_market_data` with `dataset: "fails-to-deliver"` |
+| "How did the latest 10-year Treasury auction go?" | `get_market_data` with `dataset: "treasury-auctions"` |
+| "How have money market fund assets changed over the last year?" | `get_market_data` with `dataset: "money-market-funds"` |
+| "What is the Crypto Fear & Greed Index today, and how was it a week ago?" | `get_market_data` with `dataset: "crypto-fear-greed"` |
+
+Ask for the as-of date and the source in the same question. Market data is delayed. A 13F row describes a quarter that ended weeks ago, and a Form 4 row describes a trade that was already reported. See [Market data](/market-data).
+
+## News and data together
+
+| Ask | Tool calls |
+| --- | --- |
+| "Give me a morning brief: the five most important headlines, the latest 10-year auction and today's Crypto Fear & Greed value. Link every source." | `get_latest_news`, then `get_market_data` twice |
+| "Summarize this week's NVDA news, then check for insider trades in NVDA." | `search_news`, then `get_market_data` |
+
+Each tool call that returns news or data uses one request of your monthly quota. The first brief above uses three.
+
+## Watch for new articles
+
+If your assistant can run tasks on a schedule:
+
+```text
+Every 5 minutes, check byul.ai for new news with importance 7 or higher.
+Tell me only what is new, with the source and link.
+```
+
+The assistant calls `get_latest_news` with `min_importance: 7`, then passes `latest_cursor` from each result as `after` in the next call. It then reads only new articles.
+
+Check that the plan fits before you start:
+
+| Interval | Requests in a 31-day month | Fits |
+| --- | --- | --- |
+| Every minute | 44,640 | Pro and above |
+| Every 5 minutes | 8,928 | Dev and above |
+| Every hour | 744 | Dev and above |
+
+Free has 50 requests a month and shows news 60 minutes late, so it does not fit a repeating check. For your own code, [polling the REST API](/polling) does the same job without a model in the loop.
+
+## Usage
+
+| Ask | Tool call |
+| --- | --- |
+| "How many byul.ai requests do I have left this month?" | `get_usage` |
+| "Which byul.ai plan am I on, and is my news delayed?" | `get_usage` |
+
+## What does not work
+
+| Ask | Why |
+| --- | --- |
+| "Find news that mentions tariffs." | There is no keyword search. Ask by company, category, source or time |
+| "What is NVDA trading at?" | There are no prices or charts |
+| "Summarize the full article." | Results have headlines and up to two key points, not article bodies. Open the link for the article |
+| "What is Berkshire buying right now?" | 13F data shows a past quarter, not current trades |
+| "News from three years ago." | History depends on your plan, and the earliest news byul.ai holds is from November 13, 2025 |
+
+## Better answers
+
+- **Name the server** when you use several: "Use byul.ai to ...".
+- **Ask for sources and links.** The results include them, and the [source rules](/sources-and-terms) require you to show them.
+- **Give tickers** when a company name is ambiguous.
+- **Set a limit**: "the five most important" keeps the answer short and the result small.
+- **Do not act on a headline alone.** Scores and sentiment are automated labels and can be wrong. This is not investment advice.

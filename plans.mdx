@@ -1,0 +1,59 @@
+---
+title: "Plans and limits"
+description: "What each plan includes, monthly and yearly prices, and which plan a use case needs."
+---
+
+Subscribe to Dev or Pro in the [developer dashboard](https://www.byul.ai/developers/dashboard). For Business, email [owner@byul.ai](mailto:owner@byul.ai).
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| Price per month | $0 | $19 | $99 | $399, by inquiry |
+| Price per year | $0 | $190 | $990 | By inquiry |
+| Requests per month | 50 | 10,000 | 1,000,000 | 5,000,000 |
+| Requests per minute | 5 | 30 | 300 | 600 |
+| Articles or rows per request | 5 | 20 | 50 | 50 |
+| News delay | 60 minutes | None | None | None |
+| News history | 24 hours | 7 days | 365 days | All news held |
+| WebSocket connections at a time | None | None | 3 | 10 |
+| API keys | 1 | 1 | 5 | 20 |
+| REST, MCP and market data | Yes | Yes | Yes | Yes |
+| Allowed use | Evaluation | Personal | Internal business use | Display in your own service |
+
+- Yearly billing costs ten monthly payments, so two months are free. The monthly quota is the same and still resets every month. See [Billing](/billing).
+- Limits belong to the account. All keys share them, and so do REST, MCP and WebSocket.
+- At a limit, requests are refused until it resets. There are no overage charges.
+- "News delay" is time the plan adds. On Free an article becomes visible 60 minutes after byul.ai received it.
+- byul.ai holds world news from November 13, 2025 and Korean news from June 10, 2026. Older news is not on any plan.
+- Every plan has the same endpoints, filters, datasets and MCP tools.
+- The API is a separate subscription. The byul.ai app plans do not include it.
+
+## Which plan do I need?
+
+| You want to | Plan | Why |
+| --- | --- | --- |
+| Check the connection and the response format | Free | 50 requests a month, 5 articles per request, news 60 minutes late |
+| Run personal scripts, a daily digest, or MCP in your own AI assistant | Dev | 10,000 requests a month. Polling every 5 minutes uses about 8,928 of them |
+| Poll every minute or faster, stream over WebSocket, read a year of history, or use the data inside your company | Pro | Polling every minute uses 43,200 requests a month or more. WebSocket messages are not counted |
+| Show headlines to users of your own service | Business | The only plan that allows it |
+
+Free does not run a program: polling once an hour already needs 744 requests a month. For a service that runs all day, choose Pro. Dev covers one request every 5 minutes and little else.
+
+What you may do with the data differs by plan. See [what each plan allows](/sources-and-terms#what-each-plan-allows).
+
+## How requests are counted
+
+One REST request or one MCP tool call is one request, however many articles or rows it returns. WebSocket messages are not counted. [Rate limits](/rate-limits#what-counts) has the full table, the response headers and code that retries.
+
+## Limits per IP address
+
+These protect the service and are separate from your plan.
+
+| Requests | Limit for one IP address |
+| --- | --- |
+| REST and MCP | 20 per second, with bursts of up to 600 |
+| Requests without a key, or with a key in the wrong format | 30 per minute, with bursts of up to 30 |
+| New WebSocket connections | 1 per second, with bursts of up to 60 |
+| Open WebSocket connections | 60 at a time |
+| Requests in progress, including open WebSocket connections | 100 at a time |
+
+Over the limit you get `429` with the code `rate_limited` and a `Retry-After` header, but without the `X-RateLimit` and `X-Quota` headers. Servers that share one outgoing IP address share these limits.

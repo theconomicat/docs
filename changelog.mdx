@@ -1,0 +1,25 @@
+---
+title: "Changelog"
+description: "Changes to the API, MCP server and these docs."
+---
+
+## How the API changes
+
+The API has one version, `v1`, in the path. These changes can happen at any time, so write your code to accept them:
+
+- New endpoints, new optional parameters and new values for existing parameters
+- New fields in responses, and new WebSocket message types
+- New error `code` values, and changed text in `detail`
+- New sources and datasets
+
+The list of news sources can also get shorter. Read the current list from [`GET /v1/sources`](/api-reference/compliance/list-sources).
+
+## Releases
+
+<Update label="v1" description="First release">
+  - REST for news: `GET /v1/news`, `GET /v1/news/{id}`, `GET /v1/sources`, `GET /v1/removals`, `GET /v1/usage`
+  - REST for [market data](/market-data): `GET /v1/data`, `GET /v1/data/{dataset}`, with six datasets
+  - MCP tools: `get_latest_news`, `search_news`, `list_datasets`, `get_market_data`, `get_usage`
+  - [WebSocket](/websocket): `wss://data.byul.ai/v1/stream`, for the Pro and Business plans
+  - [Plans](/plans): Free, Dev, Pro and Business. Dev and Pro can be billed monthly or yearly
+</Update>

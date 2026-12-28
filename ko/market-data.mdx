@@ -1,0 +1,251 @@
+---
+title: "금융 데이터"
+description: "공시와 공식 통계에서 온 데이터 6종을 REST와 MCP로 받습니다."
+---
+
+`GET https://data.byul.ai/v1/data/{dataset}`에 헤더 `Authorization: Bearer YOUR_API_KEY`를 넣어 보내면 데이터 하나의 최신 자료를 돌려줍니다. 6종 모두 모든 요금제에서 쓸 수 있습니다. 한 번에 Pro와 Business는 최대 50행, Dev는 20행, Free는 5행을 받습니다.
+
+<Warning>
+  늦게 나오는 자료이고 일부만 담고 있습니다. 지난 날짜에 대해 신고되거나 발표된 내용이며, 누가 지금 사고파는지를 보여 주지 않습니다. 투자 조언이 아닙니다.
+</Warning>
+
+| `{dataset}` | 내용 | 출처의 발표 주기 | `symbols` 필터 |
+| --- | --- | --- | --- |
+| [`institutional-trades`](#institutional-trades) | 일부 대형 운용사가 신고한 미국 주식 보유 변화(Form 13F) | 분기마다. 분기가 끝난 뒤 최대 45일 안에 신고 | 가능 |
+| [`insider-trades`](#insider-trades) | 회사 내부자가 신고한 큰 거래(Form 4) | 영업일에 몇 시간마다. 거래는 보통 2영업일 안에 신고 | 가능 |
+| [`fails-to-deliver`](#fails-to-deliver) | 결제일까지 인도되지 않은 주식 수 | 한 달에 두 번. 결제일보다 약 2주 이상 늦음 | 가능 |
+| [`treasury-auctions`](#treasury-auctions) | 미국 국채(중기채, 장기채) 입찰 결과 | 입찰이 끝날 때마다 | 불가 |
+| [`money-market-funds`](#money-market-funds) | 미국 머니마켓펀드 총자산 | 매달. 약 한 달 늦음 | 불가 |
+| [`crypto-fear-greed`](#crypto-fear-greed) | 암호화폐 시장의 일별 심리 지수 | 매일 | 불가 |
+
+가격, 거래 금액, CUSIP은 없습니다. 13F와 Form 4 거래의 주식 수도 없습니다.
+
+## REST로 받기
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA&limit=5" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+res = requests.get(
+    "https://data.byul.ai/v1/data/institutional-trades",
+    headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+    params={"symbols": "NVDA", "limit": 5},
+    timeout=10,
+)
+res.raise_for_status()
+page = res.json()
+
+print("As of", page["as_of"], "|", page["dataset"]["source"]["attribution"])
+for row in page["data"]:
+    print(row["manager"], row["change"], row["symbol"], "in", row["quarter"])
+```
+
+```javascript JavaScript
+// Node.js 18 이상. data.mjs로 저장
+const res = await fetch(
+  "https://data.byul.ai/v1/data/institutional-trades?symbols=NVDA&limit=5",
+  { headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` } },
+);
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+const page = await res.json();
+
+console.log("As of", page.as_of, "|", page.dataset.source.attribution);
+for (const row of page.data) {
+  console.log(row.manager, row.change, row.symbol, "in", row.quarter);
+}
+```
+</CodeGroup>
+
+```json
+{
+  "data": [
+    {
+      "symbol": "NVDA",
+      "manager": "EXAMPLE CAPITAL LLC",
+      "manager_cik": "1234567",
+      "change": "reduced",
+      "weight_change_pp": -2.1,
+      "quarter": "2026Q3",
+      "period_end": "2026-09-30",
+      "filed_date": "2026-11-13"
+    }
+  ],
+  "dataset": {
+    "id": "institutional-trades",
+    "name": "Institutional portfolio changes (Form 13F)",
+    "description": "How selected institutional managers changed their reported US stock positions between two quarter ends.",
+    "source": {
+      "name": "U.S. Securities and Exchange Commission",
+      "url": "https://www.sec.gov/search-filings",
+      "attribution": "Source: U.S. Securities and Exchange Commission (SEC)"
+    },
+    "update_frequency": "Quarterly. Filings are due 45 days after the quarter ends."
+  },
+  "as_of": "2026-09-30",
+  "collected_at": "2026-12-26T09:15:00.000Z",
+  "has_more": false
+}
+```
+
+이 문서의 예시 값은 지어낸 것이고, 실제 `description`은 더 깁니다.
+
+| 필드 | 타입 | 뜻 |
+| --- | --- | --- |
+| `data` | 배열 | 행 목록. 필드는 데이터마다 다릅니다. [데이터별 범위](#데이터별-범위)와 [API 참조](/ko/api-reference/data/get-dataset)를 보세요 |
+| `dataset` | 객체 | `id`, `name`, `description`, `update_frequency`, 그리고 `name`, `url`, `attribution`이 있는 `source` |
+| `as_of` | 문자열 또는 `null` | 데이터의 기준일. 오늘 날짜가 아닙니다. 값과 함께 표시하세요 |
+| `collected_at` | 문자열 또는 `null` | byul.ai가 데이터를 마지막으로 받은 시각 |
+| `has_more` | 불리언 | 돌려준 것보다 맞는 행이 더 있으면 `true` |
+
+### 매개변수
+
+| 매개변수 | 값 |
+| --- | --- |
+| `symbols` | 미국 종목 코드 최대 20개. 쉼표로 잇습니다. `institutional-trades`, `insider-trades`, `fails-to-deliver`에서만 쓰고, 나머지는 `400`입니다. `BRK.B`, `BRK-B`, `BRKB`는 같은 종목으로 찾습니다 |
+| `limit` | 1~50, 기본 20. 요금제 최대치를 넘으면 최대치로 낮춥니다. Free 5, Dev 20, Pro와 Business 50입니다 |
+
+- 페이지 넘기기는 없습니다. `has_more`가 `true`면 `limit`을 올리거나 `symbols`로 좁히세요.
+- 결과가 비어 있으면 그 종목이 이 제한된 자료에 없다는 뜻입니다. 아무 일도 없었다는 뜻이 아닙니다.
+
+### 갱신과 호출 수
+
+- 이전 자료를 지정해서 받을 수는 없습니다.
+- byul.ai는 새 자료가 있는지 많아야 1분에 한 번 확인하고 응답은 60초 동안 캐시할 수 있으므로, 더 자주 요청해도 소용없습니다.
+- 갱신이 늦어지면 마지막으로 받은 자료를 최대 24시간 동안 줍니다. 그 뒤에는 `503`입니다.
+- `GET /v1/data/{dataset}`은 1회로 셉니다. 데이터마다 id, 설명, 갱신 주기, 출처를 돌려주는 [`GET /v1/data`](/ko/api-reference/data/list-datasets)는 월 사용량에 들어가지 않습니다.
+
+```bash
+curl "https://data.byul.ai/v1/data" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## MCP로 쓰기
+
+[MCP](/ko/mcp-server)에서는 `list_datasets`가 데이터 목록을 주고 `get_market_data`가 하나를 읽습니다. 거기서는 `symbols`가 배열입니다. 결과가 크면 줄이고 `truncated`를 `true`로 표시합니다.
+
+```json
+{
+  "name": "get_market_data",
+  "arguments": { "dataset": "institutional-trades", "symbols": ["NVDA"] }
+}
+```
+
+## 출처 표시하기
+
+값을 보여 주는 곳에는 `dataset.source.attribution`의 문구를 함께 표시합니다.
+
+| 데이터 | 표시할 문구 |
+| --- | --- |
+| `institutional-trades`, `insider-trades`, `fails-to-deliver` | `Source: U.S. Securities and Exchange Commission (SEC)` |
+| `treasury-auctions` | `Source: U.S. Department of the Treasury` |
+| `money-market-funds` | `Source: Office of Financial Research (OFR)` |
+| `crypto-fear-greed` | `Source: alternative.me`. 값 바로 옆에 둡니다 |
+
+이 기관들은 byul.ai나 고객의 제품을 보증하지 않습니다. 이 데이터에도 [나머지 이용 조건](/ko/sources-and-terms)이 적용됩니다.
+
+## 데이터별 범위
+
+### institutional-trades
+
+대형 운용사는 분기마다 미국 주식 보유 내역을 Form 13F로 SEC에 신고합니다. 한 행은 운용사 하나가 종목 하나를 두 분기 말 사이에 얼마나 바꿨는지를 나타냅니다. [REST로 받기](#rest로-받기)의 응답 예시가 그 행입니다.
+
+- 자료 하나가 한 분기입니다. 그 뒤에 또 거래했을 수 있으므로, 행이 있다고 해서 그 운용사가 지금 사거나 판다는 뜻이 아닙니다.
+- 일부 운용사만 다룹니다. 최대 30곳이고, 운용사마다 변화가 큰 순서로 최대 12건입니다.
+- 보유 주식 수의 변화가 5%보다 작으면 뺍니다. 옵션도 뺍니다.
+- `change`는 주식 수 기준으로 `new`(신규), `increased`(증가), `reduced`(감소), `exited`(전량 처분) 중 하나입니다.
+- `weight_change_pp`는 그 변화가 운용사의 신고 포트폴리오를 얼마나 움직였는지 byul.ai가 추정한 값입니다. 단위는 퍼센트포인트입니다.
+- `manager_cik`는 운용사의 SEC 번호입니다. 원래 공시를 찾을 때 씁니다.
+
+### insider-trades
+
+회사 임원, 이사, 지분 10% 초과 보유자는 자기 거래를 Form 4로 SEC에 신고합니다. 한 행은 이미 끝난 장내 매수나 매도 한 건입니다.
+
+- 최근 약 30일 동안 신고된 것만 최대 120행이며, 최근 신고부터 나옵니다.
+- 큰 거래만 있습니다. 매수는 $100,000 이상, 매도는 $1,000,000 이상입니다. 거래 계획에 따르지 않은 매도는 보유분의 10% 이상이면서 $100,000 이상일 때도 넣습니다.
+- `trade_date`는 거래한 날, `filed_date`는 신고한 날입니다.
+- `planned`는 미리 정한 거래 계획(Rule 10b5-1)이 공시에 언급돼 있으면 `true`입니다.
+- `accession_number`는 그 공시의 SEC 접수 번호입니다.
+
+```json
+{
+  "id": "0001234567-26-000123:0",
+  "symbol": "XYZ",
+  "insider": "DOE JANE",
+  "role": "director",
+  "side": "sell",
+  "planned": true,
+  "trade_date": "2026-12-21",
+  "filed_date": "2026-12-23",
+  "accession_number": "0001234567-26-000123"
+}
+```
+
+### fails-to-deliver
+
+결제일까지 인도되지 않은 주식 수입니다. SEC가 한 달에 두 번 공개하는 파일에서 옵니다.
+
+- 가장 최근 날짜에 잔량이 많은 30개 종목만 다룹니다.
+- `quantity`는 그날 새로 생긴 수량이 아니라 그날까지 남아 있는 전체 잔량입니다. 날짜끼리 더하면 안 됩니다.
+- `history`에는 이전 날짜가 있습니다. 빠진 날짜는 기록이 없다는 뜻이며 0이 아닙니다.
+- 결제 실패가 공매도의 증거는 아닙니다.
+
+```json
+{
+  "symbol": "XYZ",
+  "company_name": "EXAMPLE CORP COM",
+  "settlement_date": "2026-12-14",
+  "quantity": 1520340,
+  "history": [
+    { "settlement_date": "2026-12-14", "quantity": 1520340 },
+    { "settlement_date": "2026-12-11", "quantity": 1498221 }
+  ]
+}
+```
+
+### treasury-auctions
+
+2, 5, 7, 10, 20, 30년물 입찰 결과이며 만기마다 최근 12회까지입니다. 단기채(Bills), TIPS, 변동금리채는 없습니다.
+
+- `high_yield_pct`는 낙찰된 가장 높은 금리(%)입니다.
+- `bid_to_cover`는 응찰액을 낙찰액으로 나눈 값입니다.
+- `_pct`로 끝나는 입찰자 필드 세 개는 낙찰 물량이 입찰자 유형별로 어떻게 나뉘었는지를 나타냅니다.
+
+```json
+{
+  "term_years": 10,
+  "security_type": "note",
+  "auction_date": "2026-12-10",
+  "issue_date": "2026-12-15",
+  "reopening": true,
+  "high_yield_pct": 4.52,
+  "bid_to_cover": 2.58,
+  "direct_bidders_pct": 21.4,
+  "indirect_bidders_pct": 67.9,
+  "primary_dealers_pct": 10.7,
+  "offering_amount_billion_usd": 39
+}
+```
+
+### money-market-funds
+
+미국 머니마켓펀드의 월말 총자산이며 최대 24개월입니다. 단위는 백만 달러입니다.
+
+```json
+{ "month": "2026-11", "assets_million_usd": 8629448 }
+```
+
+### crypto-fear-greed
+
+alternative.me가 발표하는 일별 지수입니다. 0(극단적 공포)부터 100(극단적 탐욕)까지입니다. 지난 날짜는 있을 때만 함께 주므로 일수가 달라질 수 있고 빠진 날짜가 있을 수 있습니다.
+
+```json
+{ "date": "2026-12-26", "value": 15, "classification": "extreme_fear" }
+```

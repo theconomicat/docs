@@ -1,0 +1,354 @@
+---
+title: "Stream over WebSocket"
+description: "Receive new articles as they arrive, and continue after a disconnect."
+---
+
+Connect to `wss://data.byul.ai/v1/stream` with the header `Authorization: Bearer YOUR_API_KEY`, send a `subscribe` message, and byul.ai sends each new article as JSON.
+
+- Plans: Pro (3 connections at a time) and Business (10). On Free and Dev the handshake returns `403` `plan_required`. Use [polling](/polling) there.
+- Messages do not count toward your monthly quota. Each connection attempt counts as one request in the per-minute limit.
+- Every message in both directions is a JSON object with a `type` field.
+
+## Connect
+
+Send the key in one of these ways:
+
+| Way | Value |
+| --- | --- |
+| Header on the handshake | `Authorization: Bearer YOUR_API_KEY` or `X-API-Key: YOUR_API_KEY` |
+| First message, within 5 seconds of connecting | `{ "type": "auth", "key": "YOUR_API_KEY" }`. For clients that cannot set headers, such as the browser `WebSocket` API |
+
+The URL takes no parameters. A key in the URL is rejected with `400` `key_in_query`, even if the key is correct.
+
+When the key is accepted, you receive `ready` with your limits:
+
+```json
+{
+  "type": "ready",
+  "connection_id": "conn_3f9a1c0b7d2e4f5a6b",
+  "plan": "pro",
+  "limits": {
+    "connections": 3,
+    "subscriptions_per_connection": 10,
+    "symbols_per_subscription": 100,
+    "resume_max_items": 500,
+    "resume_max_age_seconds": 86400,
+    "news_delay_seconds": 0
+  },
+  "heartbeat_seconds": 30
+}
+```
+
+## Subscribe
+
+Nothing arrives until you subscribe:
+
+```json
+{
+  "type": "subscribe",
+  "id": "chips",
+  "channel": "news",
+  "filter": { "symbols": ["NVDA", "AMD"], "min_importance": 7 }
+}
+```
+
+- `id` is required and you choose it: 1 to 64 letters, digits, `_`, `.`, `:` or `-`. Every message for this subscription carries it.
+- `channel` is always `news`.
+- `filter` is optional. Without it you receive all news. An article must meet every condition.
+- `after` is optional: a cursor to [continue from](#continue-after-a-disconnect).
+
+| Key in `filter` | Value |
+| --- | --- |
+| `symbols` | An array of 1 to 100 tickers. An article matches if it mentions any of them |
+| `category` | `global`, `crypto` or `korea` |
+| `min_importance` | A number from 0 to 10 |
+| `source` | An array of source ids from [`GET /v1/sources`](/api-reference/compliance/list-sources) |
+| `breaking` | `true` for breaking news only, `false` to leave it out |
+
+`symbols` and `source` are arrays here. In REST they are comma-separated text. There is no `since` or `until`: a subscription starts now, or from a cursor.
+
+You can also send `{ "type": "unsubscribe", "id": "chips" }`, answered by `unsubscribed`, and `{ "type": "ping", "id": "p1" }` with an optional `id`, answered by `pong` with the same `id`. To change a filter, unsubscribe and subscribe again.
+
+## Messages you receive
+
+| `type` | Meaning |
+| --- | --- |
+| `ready` | The key was accepted. Has your limits |
+| `subscribed` | The subscription started. Has a `cursor` |
+| `news.created` | A new article that matches your filter. Also sent when an article reaches your `min_importance` only later |
+| `news.updated` | An article you already received got an importance score, or its score rose |
+| `news.removed` | Articles were withdrawn. Delete your copies within 24 hours |
+| `resume_gap` | Not everything you missed was sent. See [Continue after a disconnect](#continue-after-a-disconnect) |
+| `reconnect` | The server is about to close the connection. Connect again after `delay_ms` milliseconds |
+| `error` | Something went wrong. See [Errors on an open connection](#errors-on-an-open-connection) |
+
+New message types can be added. Ignore types you do not know.
+
+An article looks like this. The outer `id` is your subscription and `data.id` is the article. `data` is a [news object](/news-object). An article that matches two subscriptions arrives once for each. A translated headline or key point added later does not send a message.
+
+```json
+{
+  "type": "news.created",
+  "id": "chips",
+  "cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg",
+  "data": {
+    "id": "694dd1c5a1b2c3d4e5f60719",
+    "title": "Example chipmaker raises full-year outlook",
+    "title_ko": null,
+    "title_ja": null,
+    "key_points": null,
+    "importance": 7,
+    "sentiment": "positive",
+    "symbols": ["NVDA"],
+    "category": "global",
+    "breaking": false,
+    "source": { "id": "example-news", "name": "Example News", "domain": "example.com" },
+    "url": "https://example.com/articles/1",
+    "published_at": "2026-12-26T00:05:00.000Z",
+    "created_at": "2026-12-26T00:06:29.000Z"
+  }
+}
+```
+
+`news.removed` belongs to the connection, not to a subscription. It holds up to 100 articles and can include ones you never received:
+
+```json
+{
+  "type": "news.removed",
+  "data": [
+    { "id": "694dd1c5a1b2c3d4e5f60718", "removed_at": "2026-12-26T03:00:10.000Z" }
+  ]
+}
+```
+
+## Continue after a disconnect
+
+1. For each subscription, keep the last `cursor` you received. Before the first article, use the one in `subscribed`.
+2. Connect again and subscribe with the same filter and the cursor as `after`. You receive what you missed in order of arrival, then new articles.
+3. An article can arrive twice, and one you already have can come again as `news.created`. Store articles by `data.id` and overwrite.
+
+```json
+{
+  "type": "subscribe",
+  "id": "chips",
+  "channel": "news",
+  "filter": { "symbols": ["NVDA", "AMD"], "min_importance": 7 },
+  "after": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg"
+}
+```
+
+You can continue across up to 500 articles and 24 hours. Beyond that you receive `resume_gap`:
+
+```json
+{
+  "type": "resume_gap",
+  "id": "chips",
+  "reason": "too_many",
+  "cursor": "YS5rM3g5cTJtMS42by42OTRkZDFjNWExYjJjM2Q0ZTVmNjA3MTg"
+}
+```
+
+| `reason` | What happened |
+| --- | --- |
+| `too_many` | The first part was sent, up to 500 articles. The rest was not |
+| `too_old` | The cursor is more than 24 hours old. Nothing you missed was sent |
+| `unavailable` | The server could not read the rest |
+
+To get the rest, call `GET /v1/news` with the same filter and `after` set to this `cursor`, and repeat with each new `latest_cursor` until `has_more` is `false`. These calls count toward your monthly quota. New articles keep arriving on the connection in the meantime, so keep their cursors apart from the one you are catching up from.
+
+Articles withdrawn while you were away arrive as `news.removed`. The list is kept for 7 days. If you were away longer, follow [Delete withdrawn articles](/sources-and-terms#delete-withdrawn-articles-within-24-hours).
+
+## Example
+
+Needs Pro or Business. This keeps NVDA news with an importance of 7 or higher. It continues after a disconnect, reads the rest over REST when there is a gap, and stops when the key or the plan is the problem.
+
+```javascript Node.js
+// Node.js 18 or later. npm install ws. Save as stream.mjs
+import WebSocket from "ws";
+
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+const articles = new Map();
+let cursor; // save it to disk to continue after a restart
+let backoff = 1; // seconds
+
+function save(article) {
+  articles.set(article.id, article);
+  console.log(article.title, "|", article.source.name, "|", article.url);
+}
+
+function connect() {
+  const ws = new WebSocket("wss://data.byul.ai/v1/stream", { headers });
+  let stop = false;
+  let wait; // seconds, when the server tells us how long
+  let timer;
+
+  // The server pings every 30 seconds. Silence means the connection is dead.
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ws.terminate(), 75_000);
+  };
+  alive();
+  ws.on("ping", alive);
+
+  // Refused before the connection opened
+  ws.on("unexpected-response", (_, res) => {
+    console.error("Refused with HTTP", res.statusCode);
+    stop = res.statusCode < 500 && res.statusCode !== 429;
+    if (res.statusCode === 429) wait = Number(res.headers["retry-after"] ?? 60);
+    ws.terminate();
+  });
+
+  ws.on("message", (raw) => {
+    const message = JSON.parse(raw);
+    switch (message.type) {
+      case "ready":
+        backoff = 1;
+        ws.send(
+          JSON.stringify({
+            type: "subscribe",
+            id: "nvda",
+            channel: "news",
+            filter: { symbols: ["NVDA"], min_importance: 7 },
+            after: cursor, // left out while it is undefined
+          }),
+        );
+        break;
+      case "subscribed":
+        cursor = message.cursor;
+        break;
+      case "news.created":
+      case "news.updated":
+        save(message.data);
+        cursor = message.cursor;
+        break;
+      case "news.removed":
+        for (const { id } of message.data) articles.delete(id);
+        break;
+      case "resume_gap":
+        catchUp(message.cursor).catch((error) => console.error(error.message));
+        break;
+      case "reconnect":
+        wait = message.delay_ms / 1000;
+        break;
+      case "error":
+        console.error(message.code, message.detail);
+        wait = message.retry_after_seconds;
+        if (message.id === undefined) break; // not about the subscription
+        // The subscription did not start
+        if (message.code === "invalid_cursor") cursor = undefined;
+        else if (message.code !== "temporarily_unavailable") stop = true;
+        ws.close();
+    }
+  });
+
+  ws.on("error", (error) => console.error(error.message));
+
+  ws.on("close", (code) => {
+    clearTimeout(timer);
+    if (stop || [4400, 4401, 4403].includes(code)) {
+      console.error("Stopped. Fix the key, the plan or the request first.");
+      return;
+    }
+    if (code === 4429) wait ??= 60;
+    setTimeout(connect, (wait ?? backoff) * 1000);
+    backoff = Math.min(backoff * 2, 60);
+  });
+}
+
+async function catchUp(after) {
+  for (;;) {
+    const params = new URLSearchParams({
+      symbols: "NVDA",
+      min_importance: "7",
+      limit: "50",
+      after,
+    });
+    const res = await fetch(`https://data.byul.ai/v1/news?${params}`, {
+      headers,
+    }).catch(() => null);
+    if (!res) {
+      await sleep(5); // network error
+      continue;
+    }
+    const body = await res.json();
+    if (res.ok) {
+      body.data.forEach(save);
+      after = body.latest_cursor;
+      if (!body.has_more) return;
+    } else if (body.code === "rate_limited" || res.status >= 500) {
+      await sleep(Number(res.headers.get("Retry-After") ?? 5));
+    } else {
+      throw new Error(`Catch-up stopped at ${after}: ${body.code}`);
+    }
+  }
+}
+
+connect();
+```
+
+The example keeps its state in memory. The same logic in Python, storing the cursor, the articles and an interrupted catch-up in SQLite, is `stream_to_db.py` in [Save news to a database](/recipes/realtime-to-database#version-1-websocket).
+
+## If the connection is refused
+
+The server answers the handshake with HTTP and the same [error format as REST](/errors). Client libraries may report only a failed connection, so read the HTTP status.
+
+| Status | `code` | What to do |
+| --- | --- | --- |
+| 400 | `key_in_query`, `invalid_parameter` | Remove everything after `?` in the URL |
+| 401 | `invalid_key` | Check the key. Do not retry with the same key |
+| 403 | `plan_required` | Use a plan that includes WebSocket. Do not retry |
+| 404 | `not_found` | Check the path |
+| 429 | `rate_limited` | Wait for `Retry-After` seconds |
+| 429 | `connection_limit` | Close another connection first. There is no `Retry-After` |
+| 503 | `temporarily_unavailable` | Wait for `Retry-After` seconds |
+
+## If the connection closes
+
+| Close code | Reason | What to do |
+| --- | --- | --- |
+| 1012 | `server_restart`, `plan_changed` | Wait for `delay_ms` from the `reconnect` message, then connect and continue with `after` |
+| 1006 | None. The network dropped, two pings went unanswered, or your program read too slowly | Connect again. Increase the wait after each failure |
+| 1009 | None. You sent a message over 16 KB | Send smaller messages |
+| 4400 | `invalid_message`, `invalid_parameter` | Fix the first message |
+| 4401 | `invalid_key`, `not_authenticated`, `auth_timeout` | Check the key. Do not retry with the same key |
+| 4403 | `plan_required` | Use a plan that includes WebSocket |
+| 4429 | `connection_limit`, `too_many_messages`, `rate_limited` | Use fewer connections or messages. Wait before you connect again |
+| 4503 | `temporarily_unavailable` | Connect again after 5 seconds. Increase the wait after each failure |
+
+- Before a close code from 4400 to 4503, you receive an `error` message with the same reason as `code`.
+- The server sends a WebSocket ping every 30 seconds. Most libraries answer by themselves. If no ping arrives for more than a minute, treat the connection as dead and connect again.
+- If a key is revoked or your plan no longer includes WebSocket, open connections close within about a minute.
+
+## Errors on an open connection
+
+A wrong subscribe request does not close the connection. You receive an `error` with the `id` of your request, if the request had a valid one:
+
+```json
+{
+  "type": "error",
+  "id": "chips",
+  "code": "invalid_parameter",
+  "detail": "`filter.min_importance` must be a number from 0 to 10.",
+  "parameter": "filter.min_importance"
+}
+```
+
+| `code` | Meaning |
+| --- | --- |
+| `invalid_message` | The message is not a JSON object, or its `type` is unknown |
+| `invalid_parameter` | A field is unknown or its value is invalid. See `parameter` |
+| `invalid_cursor` | `after` is not a valid cursor. Subscribe again without it |
+| `duplicate_subscription` | This `id` is already in use on the connection |
+| `subscription_limit` | The connection already has 10 subscriptions |
+| `not_found` | There is no subscription with this `id` |
+| `already_authenticated` | You sent `auth` twice |
+| `temporarily_unavailable` | The subscription could not start. Try again in a few seconds |
+
+## Limits
+
+- Connections are counted per account: 3 on Pro, 10 on Business. One IP address can hold 60.
+- A connection holds 10 subscriptions, and a subscription 100 symbols.
+- You can send 10 messages per second, with bursts of up to 30, and each can be 16 KB.
+- If more than 1 MB of unread data waits for you, the connection is dropped.

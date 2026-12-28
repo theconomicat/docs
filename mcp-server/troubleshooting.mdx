@@ -1,0 +1,178 @@
+---
+title: "Troubleshooting"
+description: "Find your symptom, see the exact error text, and fix it."
+---
+
+## Start here
+
+Run this from a terminal. It tests your key and your network without any AI tool.
+
+```bash
+curl -sS -i https://data.byul.ai/mcp \
+  -H "Authorization: Bearer $BYUL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_usage","arguments":{}}}'
+```
+
+| You get | Meaning | Next |
+| --- | --- | --- |
+| `200` and a line that starts with `data:` | The key and the server are fine | The problem is in your client's settings. See [the client does not connect](#the-client-does-not-connect) |
+| `401` | The key is missing or wrong | See [401](#401-the-key-is-missing-or-invalid) |
+| `429` | Too many requests from your IP address | See [Limits](#too-many-requests-from-this-ip-address) |
+| No answer, or a connection error | Your network blocks the request | See [Network](#network) |
+
+## The client does not connect
+
+### 401: the key is missing or invalid
+
+```json
+{"jsonrpc":"2.0","error":{"code":-32000,"message":"The byul.ai API key is missing, invalid or revoked. Do not retry. Ask the user to set a valid key as \"Authorization: Bearer <key>\"; keys are created at https://www.byul.ai/developers/dashboard","data":{"request_id":"req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162"}},"id":null}
+```
+
+The response also has the header `WWW-Authenticate: Bearer realm="byul.ai API key"`. Check these in order:
+
+1. **The variable is empty.** Run `echo "${BYUL_API_KEY:0:10}"`. It should print `byul_live_`. Desktop apps read variables when they start, so quit the app completely and open it again after you set one.
+2. **`Bearer` is missing.** The header value is the word `Bearer`, a space, then the key.
+3. **The key was revoked or copied in part.** Create a new key in the [dashboard](https://www.byul.ai/developers/dashboard).
+4. **The key is in the URL.** A key in the address, such as `?api_key=...`, is ignored. Send it in the header.
+5. **The variable syntax belongs to another client.** `${BYUL_API_KEY}`, `${env:BYUL_API_KEY}` and `$BYUL_API_KEY` are not interchangeable. Use the form shown in your client's tab on [Connect the MCP server](/mcp-server#add-the-server).
+
+Do not let a client retry a `401` in a loop. An IP address that gets 300 of them within a minute is blocked for 10 minutes.
+
+### The client asks you to sign in
+
+Some clients show this as "Needs authentication". It is the same problem as a `401`. The client did not send a valid key, got `401`, and then looked for an OAuth sign-in. byul.ai has none, so the sign-in cannot succeed. Fix the key as described above. Do not choose OAuth in the client.
+
+### 405: Use POST
+
+```json
+{"jsonrpc":"2.0","error":{"code":-32000,"message":"Use POST.","data":{"request_id":"req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162"}},"id":null}
+```
+
+The server answers `POST` only. Two cases:
+
+- **The client connects and works, and a `405` for `GET` is in its log.** This is normal. Some clients try to open a stream with `GET` after connecting. byul.ai has no such stream.
+- **The client cannot connect at all.** It is set to the older SSE transport. Choose Streamable HTTP. In Claude Code and VS Code that is `"type": "http"`.
+
+### 403: Origin is not allowed
+
+```json
+{"jsonrpc":"2.0","error":{"code":-32000,"message":"Origin is not allowed.","data":{"request_id":"req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162"}},"id":null}
+```
+
+The request came from a web page on another site. The server refuses those, so that a page you visit cannot use a key on your computer. Connect from a desktop app, a command-line tool or your own server.
+
+### 403 with the code https_required
+
+You used `http://`. Use `https://data.byul.ai/mcp`. If you sent a real key over `http://`, treat it as leaked and create a new one.
+
+### Other answers when you write requests by hand
+
+| Status | Message | Fix |
+| --- | --- | --- |
+| 406 | `Not Acceptable: Client must accept both application/json and text/event-stream` | Send `Accept: application/json, text/event-stream` |
+| 415 | `Content-Type must be application/json.` | Send `Content-Type: application/json` |
+| 400 | `The request body is not valid JSON.` | Fix the JSON. The error code is `-32700` |
+| 400 | `Batch requests are not supported. Send one message per request.` | Send one JSON-RPC message per request |
+| 413 | `Request body must not exceed 65536 bytes.` | Send a smaller request |
+| 403 | `Host is not allowed.` | Connect to `data.byul.ai` directly, not through another host name |
+
+### The config file is ignored
+
+- **Wrong field name.** Claude Code, Cursor, VS Code and Codex use `url`. Antigravity uses `serverUrl`.
+- **Wrong top-level key.** Most files use `mcpServers`. Codex uses the TOML table `[mcp_servers.byul]`, and Zed uses `context_servers`.
+- **Missing type.** Claude Code and VS Code need `"type": "http"` next to `url`.
+- **Invalid JSON.** A missing comma or a trailing comma makes most clients skip the whole file.
+- **Not reloaded.** Restart the client, or press its refresh button, after you change the file.
+
+## Limits
+
+Your plan's limits apply to tool calls only. Connecting and listing tools do not count. When a limit is reached, the tool returns an error text that the assistant reads. The HTTP status is still `200`. An HTTP `429` from this address is the limit per IP address, described below.
+
+### Rate limit reached
+
+```text
+Rate limit reached: 5 requests per minute. It resets at 2026-12-27T03:25:00.000Z (in 41 seconds). Do not call byul.ai tools before then; after that, retry once. For a higher limit, a higher plan is available at https://www.byul.ai/developers/dashboard
+```
+
+You reached your plan's per-minute limit. Wait until the time shown. The limit is 5 tool calls a minute on Free, 30 on Dev and 300 on Pro. If you reach it often, ask for fewer separate lookups in one question, or move to a plan with a higher limit.
+
+### Monthly quota used up
+
+```text
+Monthly quota used up: 50 requests. It resets at 2027-01-27T03:23:33.336Z. Do not retry before then: every call will fail the same way. Tell the user the byul.ai plan limit is reached and that a higher plan is available at https://www.byul.ai/developers/dashboard
+```
+
+You used this month's requests. `get_usage` and `list_datasets` still work, because they do not count. News and data calls work again at the reset time, or right away after you [upgrade](/billing#upgrade). There are no overage charges.
+
+### Too many requests from this IP address
+
+An HTTP `429` with the code `rate_limited` and a `Retry-After` header, but without the `X-RateLimit` headers, is the [limit per IP address](/plans#limits-per-ip-address), not your plan's limit. It mostly affects requests without a valid key. Fix the key and wait for the seconds in `Retry-After`.
+
+## A tool returns an error
+
+These arrive as a tool result with `isError` set to true, so the assistant reads them and usually corrects itself. A text that ends in `...` here continues with `Fix the arguments and call again. This call was not counted toward the monthly quota.` A call refused for bad arguments does not use your monthly quota. It counts toward the per-minute limit.
+
+| Error text | Cause | Fix |
+| --- | --- | --- |
+| `Input validation error: Invalid arguments for tool search_news: unknown argument query; allowed: symbols, category, min_importance, breaking_only, source, since, until, limit, cursor; there is no keyword search, so pass the company ticker in symbols, ...` | The assistant sent a parameter that does not exist. There is no keyword search. The text lists the parameters that exist | Ask by ticker, category, source or time |
+| `Input validation error: Invalid arguments for tool get_latest_news: limit: must be a whole number from 1 to 1000, for example 10, ...` | `limit` is not a whole number from 1 to 1,000. A value above your plan's maximum is not an error: it is lowered | Ask for a smaller number |
+| `Input validation error: Invalid arguments for tool search_news: since: must be an ISO 8601 time with a time zone, for example 2026-12-26T09:00:00Z, ...` | A date without a time or a time zone | Give a full time, or say the time zone in your question |
+| `since must be earlier than until, for example {"since":"2026-12-25T00:00:00Z","until":"2026-12-26T00:00:00Z"}. ...` | The time range is reversed or empty | Swap the two times |
+| `Unknown source. Use one of: byul-live, x, cnbc, ...` | The source id does not exist | Use an id from the list in the error |
+| `The cursor is not valid. Pass latest_cursor from get_latest_news as after, or next_cursor from search_news as cursor, exactly as returned, or leave it out to start from the newest. ...` | A cursor was changed, or used in the wrong parameter | Start again without a cursor |
+| `treasury-auctions has no ticker symbols. Call again without symbols, for example {"dataset":"treasury-auctions"}. ...` | `symbols` was sent for a dataset that has none | Ask without a ticker |
+| `Tool search_web not found` | The client called a tool that byul.ai does not have. This one is a protocol error, not a tool result | Reconnect so the client reloads the tool list |
+| `byul.ai news is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | byul.ai cannot read news right now | Wait a minute. The call was not counted |
+| `This byul.ai dataset is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | One dataset cannot be read right now | Wait a minute. News still works |
+| `Something went wrong on the byul.ai side. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | An error on our side | Wait a minute. If it continues, [contact us](#still-stuck) |
+
+## The answer is wrong or empty
+
+### The assistant answers without calling a tool
+
+The assistant used what it already knew. Check that:
+
+- The server is connected and turned on for this chat. In Claude, click **+**, then **Connectors**.
+- Your question is about something byul.ai has. Prices, article bodies and keyword searches are not available, so the assistant does not call a tool for them.
+- You named the server: "Use byul.ai to ...".
+
+Expand the tool call in the answer to confirm. An answer with headlines but no tool call did not come from byul.ai.
+
+### No results
+
+- **You asked for a word, not a company.** There is no keyword search. Ask with a ticker.
+- **The time range is outside your plan.** News goes back 24 hours on Free, 7 days on Dev and 365 days on Pro. The result then says `The dev plan includes only the last 7 days of news. Older articles are not returned.`
+- **The ticker has a different form.** Share classes are written in more than one way, such as `BRK.B` and `BRKB`. Try the other form.
+- **Market data is partial.** An empty result for a symbol means it is not in that limited dataset. See [Market data](/market-data#what-each-dataset-covers).
+
+### The news is old
+
+On Free, news is shown 60 minutes after byul.ai receives it. `get_usage` shows this as `News is delayed by 60 minutes.`, and news results say `The free plan delays news by 60 minutes. Newer articles exist but are not shown.` Paid plans have no added delay.
+
+### Fewer results than you asked for
+
+- **Your plan has a maximum per call.** Free returns at most 5, Dev 20, Pro and Business 50. A higher `limit` is lowered, and the text says `limit was lowered from 20 to 5, the most the free plan returns per call.`
+- **The result was shortened.** A result has a size limit. When it is reached, `truncated` is `true` and the text says `The list was shortened to fit the response size limit.` Ask the assistant to continue. It uses the cursor in the result, and no article is skipped. See [Size limit and truncated](/mcp-server/tools#size-limit-and-truncated).
+
+### The assistant keeps calling after a limit error
+
+The error text tells the assistant to stop and gives the reset time. If yours keeps trying, stop it and wait. Calls refused by a limit do not use your monthly quota.
+
+## Network
+
+- **Company network.** Your computer needs outbound HTTPS to `data.byul.ai` on port 443. Ask your network team if a proxy or firewall blocks it.
+- **Claude apps.** Claude connects from Anthropic's servers, not from your computer, so your own firewall does not matter. A connection that fails there is almost always the key.
+- **Connections that fail without any answer.** After 300 `401` answers in one minute, an IP address is blocked for 10 minutes. Fix the key and wait.
+
+## Still stuck
+
+Email [owner@byul.ai](mailto:owner@byul.ai) with:
+
+- The client and its version
+- The exact error text
+- The request id. Every response has one in the `X-Request-Id` header, and errors on our side include it in the text
+- The time it happened, with the time zone
+
+Do not send your API key. To rule out the key, create a new one in the [dashboard](https://www.byul.ai/developers/dashboard) and try again first.

@@ -1,0 +1,162 @@
+---
+title: "새 뉴스 폴링하기"
+sidebarTitle: "폴링"
+description: "GET /v1/news의 after 커서로 지난 요청 뒤에 들어온 뉴스만 받습니다."
+---
+
+`GET https://data.byul.ai/v1/news`에 헤더 `Authorization: Bearer YOUR_API_KEY`와 `after` 커서를 넣어 호출합니다. 지난 호출 뒤에 들어온 뉴스만 받습니다. 새 뉴스가 없으면 `data`가 비어 있고, 다음에 쓸 커서는 그대로 옵니다.
+
+`data`가 비어 있어도 폴링 한 번이 요청 1회입니다. 그래서 간격이 요금제를 정합니다.
+
+| 간격 | 31일 기준 한 달 호출 수 | 요금제 |
+| --- | --- | --- |
+| 5분 | 8,928 | Dev(월 10,000회) |
+| 1분 | 44,640 | Pro(월 1,000,000회) |
+| 5초 | 535,680 | Pro |
+
+Free는 월 50회이고 뉴스가 60분 늦으므로 폴링을 계속 돌릴 수 없습니다. Pro에서는 [WebSocket](/ko/websocket)이 폴링 없이 뉴스를 보내 주며 메시지는 세지 않습니다.
+
+## 폴링하는 방법
+
+1. `after` 없이 `GET /v1/news`를 호출하고 `latest_cursor`를 저장합니다.
+2. 간격이 지나면 저장한 커서를 `after`에 넣고 같은 필터로 호출합니다. 새 뉴스가 들어온 순서대로 옵니다. `data`가 비어 있어도 새 `latest_cursor`를 저장합니다.
+3. `after`를 넣은 요청에서 `has_more`가 `true`이면 새 `latest_cursor`로 바로 다시 호출합니다.
+
+## 예제
+
+중요도 7 이상인 새 뉴스를 출력합니다. `INTERVAL = 60`이면 Pro가 필요합니다. Dev에서는 300으로 바꾸세요.
+
+<CodeGroup>
+```python Python
+# pip install requests
+import os
+import time
+
+import requests
+
+URL = "https://data.byul.ai/v1/news"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+INTERVAL = 60  # 초. 60은 Pro가 필요하다. Dev에서는 300을 쓴다
+
+cursor = None
+seen = set()
+
+while True:
+    params = {"min_importance": 7}
+    if cursor:
+        params["after"] = cursor
+
+    try:
+        res = requests.get(URL, headers=HEADERS, params=params, timeout=10)
+    except requests.RequestException:
+        time.sleep(INTERVAL)
+        continue
+
+    if not res.ok:
+        code = res.json().get("code") if "json" in res.headers.get("Content-Type", "") else None
+        if code == "invalid_cursor":
+            cursor = None  # 처음부터 다시 받는다. 중복은 seen이 거른다
+            continue
+        if code == "quota_exceeded" or res.status_code not in (429, 500, 502, 503, 504):
+            raise SystemExit(f"{res.status_code} {res.text}")
+        time.sleep(int(res.headers.get("Retry-After", INTERVAL)))
+        continue
+
+    page = res.json()
+    # after가 없으면 최신순으로 오므로 뒤집는다
+    articles = page["data"] if cursor else page["data"][::-1]
+    for article in articles:
+        if article["id"] in seen:
+            continue
+        seen.add(article["id"])
+        title = article["title_ko"] or article["title"]
+        print(title, "|", article["source"]["name"], "|", article["url"])
+
+    catching_up = cursor is not None and page["has_more"]
+    cursor = page["latest_cursor"]
+    if not catching_up:
+        time.sleep(INTERVAL)
+```
+
+```javascript JavaScript
+// Node.js 18 이상. poll.mjs로 저장
+const URL_BASE = "https://data.byul.ai/v1/news";
+const headers = { Authorization: `Bearer ${process.env.BYUL_API_KEY}` };
+const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+const INTERVAL = 60; // 초. 60은 Pro가 필요하다. Dev에서는 300을 쓴다
+
+let cursor = null;
+const seen = new Set();
+
+while (true) {
+  const params = new URLSearchParams({ min_importance: "7" });
+  if (cursor) params.set("after", cursor);
+
+  let res;
+  try {
+    res = await fetch(`${URL_BASE}?${params}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    await sleep(INTERVAL);
+    continue;
+  }
+
+  if (!res.ok) {
+    const { code } = await res.json().catch(() => ({}));
+    if (code === "invalid_cursor") {
+      cursor = null; // 처음부터 다시 받는다. 중복은 seen이 거른다
+      continue;
+    }
+    if (
+      code === "quota_exceeded" ||
+      ![429, 500, 502, 503, 504].includes(res.status)
+    ) {
+      throw new Error(`${res.status} ${code}`);
+    }
+    await sleep(Number(res.headers.get("Retry-After") ?? INTERVAL));
+    continue;
+  }
+
+  const page = await res.json();
+  // after가 없으면 최신순으로 오므로 뒤집는다
+  const articles = cursor ? page.data : page.data.reverse();
+  for (const article of articles) {
+    if (seen.has(article.id)) continue;
+    seen.add(article.id);
+    const title = article.title_ko ?? article.title;
+    console.log(title, "|", article.source.name, "|", article.url);
+  }
+
+  const catchingUp = cursor !== null && page.has_more;
+  cursor = page.latest_cursor;
+  if (!catchingUp) await sleep(INTERVAL);
+}
+```
+</CodeGroup>
+
+이 예제는 상태를 메모리에만 둡니다. 재시작한 뒤에도 이어 받으려면 커서와 최근 id를 저장하세요. [Slack 알림 예제](/ko/recipes/slack-alerts)와 [뉴스를 DB에 저장하기](/ko/recipes/realtime-to-database#방식-2-폴링)가 그렇게 합니다.
+
+## 반복문이 처리해야 하는 경우
+
+| 경우 | 할 일 |
+| --- | --- |
+| 같은 뉴스가 두 번 옴 | 가끔 생깁니다. 처리한 `id`를 기억해 두고 다시 오면 건너뜁니다 |
+| `has_more`가 `true` | 한 페이지에 담긴 것보다 새 뉴스가 더 있습니다. 한 페이지는 Dev 20건, Pro 50건입니다. 바로 다시 호출합니다. 호출마다 1회로 세므로 Dev에서는 `min_importance` 같은 필터로 페이지를 작게 유지합니다 |
+| `400` `invalid_cursor` | 커서 없이 다시 시작합니다 |
+| `429` `rate_limited` | `Retry-After`초만큼 기다린 뒤 같은 커서로 이어 갑니다 |
+| `429` `quota_exceeded` | 멈춥니다. `X-Quota-Reset`의 Unix 시각까지 월 한도를 쓸 수 없습니다 |
+| `500`, `503`, 응답 없음 | 기다린 뒤 같은 요청을 다시 보냅니다 |
+
+`429` 응답은 월 사용량에 들어가지 않습니다. [호출 한도](/ko/rate-limits#두-가지-429)를 보세요.
+
+## 놓칠 수 있는 경우
+
+- **중요도가 늦게 붙은 뉴스.** 중요도는 뉴스가 들어온 뒤에 붙거나 오르기도 합니다. 최근 뉴스라면 이때 `after` 결과에 한 번 더 나오므로 `min_importance`를 써도 받을 수 있습니다. 오래된 뉴스의 중요도가 바뀐 경우는 다시 보내지 않습니다.
+- **오래 멈췄을 때.** 요금제의 과거 뉴스 기간보다 오래 멈추면 그보다 오래된 뉴스는 건너뜁니다. Dev는 7일, Pro는 365일입니다.
+
+## 얼마나 자주 폴링할까요?
+
+- 5초보다 자주 물어도 얻는 것이 거의 없습니다. 뉴스 목록은 5초 동안 캐시할 수 있고(`Cache-Control: private, max-age=5`), `If-None-Match`로 받은 `304`도 1회로 셉니다.
+- Dev에서 5분 간격이면 한 달에 약 1,000회가 남아, 남은 뉴스를 이어 받는 요청과 다른 호출에 쓸 수 있습니다.

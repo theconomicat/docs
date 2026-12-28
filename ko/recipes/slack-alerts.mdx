@@ -1,0 +1,137 @@
+---
+title: "Slack으로 뉴스 알림 보내기"
+sidebarTitle: "Slack 알림"
+description: "중요한 뉴스를 폴링해 출처와 링크를 붙여 Slack 채널에 올립니다."
+---
+
+이 스크립트는 `GET https://data.byul.ai/v1/news`를 `after` 커서로 폴링하고, 새 뉴스를 Slack 수신 웹훅으로 올립니다.
+
+| 설정 | 요금제 | 31일 기준 한 달 호출 수 |
+| --- | --- | --- |
+| `INTERVAL = 60`(기본값) | Pro | 44,640 |
+| `INTERVAL = 300` | Dev | 8,928 |
+
+Free는 월 50회라서 돌릴 수 없습니다. 나만 보는 채널은 개인 용도라 Dev로 됩니다. 동료가 함께 보는 채널은 회사 내부 용도이므로 Pro나 Business가 필요합니다. [요금제별로 쓸 수 있는 범위](/ko/sources-and-terms#요금제별로-쓸-수-있는-범위)를 보세요.
+
+## 준비
+
+[개발자 대시보드](https://www.byul.ai/developers/dashboard)에서 byul.ai 키를 만들고, Slack에서 채널용 [수신 웹훅](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks)을 만듭니다.
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
+```
+
+## 스크립트
+
+`limit: 50`은 요금제 최대치로 낮춰 처리합니다. Dev에서는 20입니다.
+
+```python Python
+# pip install requests. slack_alerts.py로 저장
+import json
+import os
+import pathlib
+import time
+
+import requests
+
+NEWS_URL = "https://data.byul.ai/v1/news"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WEBHOOK = os.environ["SLACK_WEBHOOK_URL"]
+FILTERS = {"min_importance": 8, "limit": 50}  # "symbols": "NVDA,TSLA"를 더하면 종목을 좁힌다
+STATE = pathlib.Path("slack_alerts_state.json")
+INTERVAL = 60  # 초. 60은 Pro가 필요하다. Dev에서는 300을 쓴다
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def post_to_slack(article):
+    symbols = " ".join(article["symbols"]) or "-"
+    text = (
+        f"*<{article['url']}|{escape(article['title'])}>*\n"
+        f"{escape(article['source']['name'])} | importance {article['importance']} | {symbols}"
+    )
+    res = requests.post(WEBHOOK, json={"text": text, "unfurl_links": False}, timeout=10)
+    res.raise_for_status()
+
+
+def main():
+    state = json.loads(STATE.read_text()) if STATE.exists() else {"cursor": None, "seen": []}
+    while True:
+        params = dict(FILTERS)
+        if state["cursor"]:
+            params["after"] = state["cursor"]
+        try:
+            res = requests.get(NEWS_URL, headers=HEADERS, params=params, timeout=10)
+        except requests.RequestException:
+            time.sleep(INTERVAL)
+            continue
+
+        if not res.ok:
+            code = res.json().get("code") if "json" in res.headers.get("Content-Type", "") else None
+            if code == "invalid_cursor":
+                state["cursor"] = None
+                continue
+            if code == "quota_exceeded" or res.status_code not in (429, 500, 502, 503, 504):
+                raise SystemExit(f"{res.status_code} {res.text}")
+            time.sleep(int(res.headers.get("Retry-After", INTERVAL)))
+            continue
+
+        page = res.json()
+        # 처음 실행할 때는 가장 최근 뉴스 한 건만 올려 Slack 연결을 확인한다.
+        articles = page["data"] if state["cursor"] else page["data"][:1]
+        for article in articles:
+            if article["id"] in state["seen"]:
+                continue
+            post_to_slack(article)
+            state["seen"] = (state["seen"] + [article["id"]])[-500:]
+            STATE.write_text(json.dumps(state))
+            time.sleep(1)  # Slack은 1초에 메시지 한 건 정도를 받는다
+
+        catching_up = state["cursor"] is not None and page["has_more"]
+        state["cursor"] = page["latest_cursor"]
+        STATE.write_text(json.dumps(state))
+        if not catching_up:
+            time.sleep(INTERVAL)
+
+
+main()
+```
+
+```bash
+python slack_alerts.py
+```
+
+Slack에는 이렇게 보입니다.
+
+```text
+Example central bank holds rates steady     (출처로 가는 링크)
+byul.ai | importance 9 | SPY
+```
+
+## 동작 방식
+
+- 처음 실행하면 조건에 맞는 가장 최근 뉴스 한 건만 올립니다. 지난 뉴스가 쏟아지지 않으면서 Slack 연결을 바로 확인할 수 있습니다. 그다음 `latest_cursor`를 저장하고 새로 들어온 뉴스부터 올립니다.
+- 상태 파일에 커서와 최근 뉴스 id 500개를 둡니다. 다시 시작해도 멈춘 곳에서 이어 가고, 같은 뉴스를 두 번 올리지 않습니다.
+- `429` `rate_limited`와 `5xx`는 `Retry-After`만큼 기다리고, `invalid_cursor`에서는 가장 최근 뉴스부터 다시 시작하고, `quota_exceeded`나 키 오류에서는 멈춥니다.
+
+## 올릴 뉴스 바꾸기
+
+`FILTERS`를 고칩니다. 모든 [필터](/ko/filtering)를 쓸 수 있습니다.
+
+| 목적 | `FILTERS` |
+| --- | --- |
+| 내 종목만 | `{"symbols": "NVDA,TSLA,AAPL", "min_importance": 6}` |
+| 속보만 | `{"breaking": "true"}` |
+| 한국 시장 | `{"category": "korea", "min_importance": 7}` |
+
+- 한국어 제목을 보여 주려면 `article["title_ko"] or article["title"]`을 올립니다. 제목만 제공하는 출처는 `title_ko`가 `null`입니다.
+- 몇 초 안에 알림을 받으려면 Pro나 Business에서 폴링 부분을 [WebSocket](/ko/websocket)으로 바꿉니다. `post_to_slack`은 그대로 씁니다.
+- 같은 폴링 반복문의 JavaScript 코드는 [새 뉴스 폴링하기](/ko/polling#예제)에 있습니다.
+
+## 지켜야 할 것
+
+- 모든 메시지에 출처 이름과 링크가 있어야 하고, 제목을 고치면 안 됩니다. 스크립트가 올리는 메시지는 이 조건을 지킵니다. [출처와 링크 표시하기](/ko/sources-and-terms#출처와-링크-표시하기)를 보세요.
+- 뉴스를 저장도 한다면 [내려간 뉴스를 24시간 안에 지워야 합니다](/ko/sources-and-terms#내려간-뉴스는-24시간-안에-삭제하기).

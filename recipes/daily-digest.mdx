@@ -1,0 +1,150 @@
+---
+title: "Build a daily digest"
+sidebarTitle: "Daily digest"
+description: "Collect the important news of the last 24 hours into one Markdown summary."
+---
+
+This script runs once a day. It reads the last 24 hours of important news from `GET https://data.byul.ai/v1/news`, groups it by category, adds the Crypto Fear & Greed Index from `GET /v1/data/crypto-fear-greed` and writes a Markdown file.
+
+**Plan: Dev or above.** Each run makes one request per page of news plus one for the index. A day with 120 matching articles is about 7 requests on Dev, where a page holds 20 articles, and about 4 on Pro, where it holds 50. Free cannot run it daily: 2 requests a day are more than its 50 a month.
+
+## The script
+
+`limit: 50` is lowered to your plan's maximum.
+
+```python Python
+# pip install requests. Save as daily_digest.py
+import os
+import time
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+import requests
+
+API = "https://data.byul.ai/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+MIN_IMPORTANCE = 7
+TOP_PER_CATEGORY = 10
+MAX_PAGES = 20  # stop early instead of spending the quota on a busy day
+
+
+def get(path, params=None):
+    while True:
+        res = requests.get(f"{API}{path}", headers=HEADERS, params=params, timeout=10)
+        if res.status_code == 429 and res.json().get("code") == "rate_limited":
+            time.sleep(int(res.headers.get("Retry-After", 5)))  # per-minute limit: wait, then go on
+            continue
+        res.raise_for_status()
+        return res.json()
+
+
+def last_24_hours():
+    now = datetime.now(timezone.utc)
+    params = {
+        "since": (now - timedelta(hours=24)).isoformat(timespec="seconds"),
+        "min_importance": MIN_IMPORTANCE,
+        "limit": 50,
+    }
+    articles = {}
+    for _ in range(MAX_PAGES):
+        page = get("/news", params)
+        for article in page["data"]:
+            articles[article["id"]] = article  # the same id replaces itself
+        if not page["has_more"]:
+            break
+        params["before"] = page["next_cursor"]
+    return list(articles.values())
+
+
+def build(articles):
+    today = datetime.now(timezone.utc).date().isoformat()
+    lines = [f"# Market digest, {today}", ""]
+
+    groups = defaultdict(list)
+    for article in articles:
+        groups[article["category"] or "other"].append(article)
+    for category in sorted(groups):
+        lines += [f"## {category.capitalize()}", ""]
+        top = sorted(groups[category], key=lambda a: a["importance"], reverse=True)
+        for a in top[:TOP_PER_CATEGORY]:
+            flag = " (breaking)" if a["breaking"] else ""
+            lines.append(
+                f"- [{a['title']}]({a['url']}) | {a['source']['name']} | importance {a['importance']}{flag}"
+            )
+        lines.append("")
+
+    mood = get("/data/crypto-fear-greed", {"limit": 1})
+    if mood["data"]:
+        row = mood["data"][0]
+        lines += [
+            "## Crypto Fear & Greed Index",
+            "",
+            f"{row['value']} ({row['classification']}) on {row['date']}. {mood['dataset']['source']['attribution']}",
+            "",
+        ]
+
+    lines.append("Headlines belong to their publishers. Scores are automated labels, not investment advice.")
+    return "\n".join(lines) + "\n"
+
+
+articles = last_24_hours()
+digest = build(articles)
+path = f"digest-{datetime.now(timezone.utc).date().isoformat()}.md"
+with open(path, "w", encoding="utf-8") as file:
+    file.write(digest)
+print(f"{len(articles)} articles -> {path}")
+```
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+python daily_digest.py
+```
+
+The file looks like this:
+
+```markdown
+# Market digest, 2026-12-26
+
+## Crypto
+
+- [Example crypto fund reports weekly inflows](https://example.com/articles/3) | Example News | importance 8
+
+## Global
+
+- [Example central bank holds rates steady](https://byul.ai/news) | byul.ai | importance 9 (breaking)
+- [Example chipmaker raises full-year outlook](https://example.com/articles/1) | Example News | importance 7
+
+## Crypto Fear & Greed Index
+
+15 (extreme_fear) on 2026-12-26. Source: alternative.me
+
+Headlines belong to their publishers. Scores are automated labels, not investment advice.
+```
+
+## How it works
+
+- `since` compares with `created_at`, the time byul.ai received the article.
+- `min_importance` leaves out articles below the threshold and articles without a score.
+- Paging follows `next_cursor` with `before` until `has_more` is `false`. `MAX_PAGES` caps the cost.
+- The index is shown with `Source: alternative.me` right next to the value, as its terms require.
+
+To run it every day with cron at 07:00 UTC:
+
+```bash
+0 7 * * * cd /path/to/digest && BYUL_API_KEY=YOUR_API_KEY python daily_digest.py
+```
+
+## Adapt it
+
+| Goal | Change |
+| --- | --- |
+| Only your stocks | Add `"symbols": "NVDA,TSLA,AAPL"` to `params` |
+| Korean headlines | Print `a["title_ko"] or a["title"]`. `title_ko` is `null` for sources that provide headlines only |
+| A weekly digest | Use `timedelta(days=7)` and raise `MAX_PAGES`. Dev reads exactly the last 7 days. Longer ranges need Pro |
+| Add Treasury auctions | Read `/data/treasury-auctions` and show `Source: U.S. Department of the Treasury` with it |
+
+## Rules to keep
+
+- Every line keeps the headline unchanged, with its source name and link. See [Show the source and the link](/sources-and-terms#show-the-source-and-the-link).
+- A digest for yourself is personal use, which Dev allows. Sending it to coworkers is internal business use and needs Pro. Showing it to users of your own service needs Business.
+- If you keep old digests, remove [withdrawn articles](/sources-and-terms#delete-withdrawn-articles-within-24-hours) from them within 24 hours.

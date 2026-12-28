@@ -1,0 +1,49 @@
+---
+title: "Authentication"
+description: "How to send the API key on REST, MCP and WebSocket, and the rules the server enforces."
+---
+
+Send the key in the `Authorization` header of every request. The same key works for REST, MCP and WebSocket. There is no OAuth and no sign-in flow.
+
+| Interface | Address | How to send the key |
+| --- | --- | --- |
+| REST | `https://data.byul.ai/v1` | `Authorization: Bearer YOUR_API_KEY`, or `X-API-Key: YOUR_API_KEY` |
+| [MCP](/mcp-server) | `https://data.byul.ai/mcp` | `Authorization: Bearer YOUR_API_KEY` only. With another header, some clients mistake a wrong key for a missing OAuth sign-in |
+| [WebSocket](/websocket#connect) | `wss://data.byul.ai/v1/stream` | Either header on the handshake, or `{ "type": "auth", "key": "YOUR_API_KEY" }` as the first message within 5 seconds |
+
+`GET /v1/usage` does not use the monthly quota, so use it to test a key:
+
+```bash
+curl "https://data.byul.ai/v1/usage" \
+  -H "Authorization: Bearer $BYUL_API_KEY"
+```
+
+## What the server rejects
+
+| Request | Result |
+| --- | --- |
+| A key in the URL query string | `400` `key_in_query`, even when the key is valid. Create a new key, because URLs are logged |
+| A request to `http://` | `403` `https_required`. It is not redirected. Create a new key, because it was sent without encryption |
+| A missing, wrong, revoked or expired key | `401` `invalid_key`. It does not count toward the monthly quota |
+| 300 `401` responses to one IP address within a minute | The IP address is blocked for 10 minutes, and its connections fail without an answer. Do not retry a `401` |
+| A REST or MCP request from a web page | It fails in the browser, because the API sends no CORS headers |
+
+Every error body is JSON with a `code` field. See [Errors](/errors).
+
+## Keys
+
+Create, rotate and revoke keys in the [developer dashboard](https://www.byul.ai/developers/dashboard).
+
+- A key starts with `byul_live_` and is 51 characters long. The full key is shown only once, when you create or rotate it.
+- Active keys per [plan](/plans): 1 on Free and Dev, 5 on Pro, 20 on Business.
+- Limits belong to the account. All keys share them, so a second key does not add requests.
+- There is no test key and no sandbox. Free has the same endpoints and response format as the paid plans.
+
+## Replace a key
+
+**Rotate** gives you a new key with the same name. The old key keeps working for 24 hours, then expires. In that time it does not count toward your plan's number of keys.
+
+- To end the old key earlier, choose **Revoke**. The dashboard shows when each key was last used.
+- If the key leaked, tick **Revoke the old key now** when you rotate. The old key then stops within about a minute.
+- A revoked or expired key returns `401`. This cannot be undone.
+- When a key is revoked, open WebSocket connections that used it close within about a minute.

@@ -1,0 +1,361 @@
+---
+title: "Connect the MCP server"
+sidebarTitle: "Connect"
+description: "Add the byul.ai MCP server to Claude Code, Codex, Cursor, VS Code, Claude and other MCP clients, and check that it works."
+---
+
+With this server an AI assistant calls byul.ai while it answers: the latest news, news for a ticker, and six market datasets.
+
+| | |
+| --- | --- |
+| Address | `https://data.byul.ai/mcp` |
+| Transport | Streamable HTTP |
+| Authentication | `Authorization: Bearer YOUR_API_KEY`, the same [key](/authentication) as REST. There is no OAuth |
+| Tools | `get_latest_news`, `search_news`, `get_usage`, `list_datasets`, `get_market_data`. All read-only |
+| Plans | All |
+| Monthly quota | One request per call of `get_latest_news`, `search_news` or `get_market_data`. Connecting, listing tools, `get_usage` and `list_datasets` use none |
+
+The setups below read the key from the environment variable `BYUL_API_KEY`. Create a key in the [developer dashboard](https://www.byul.ai/developers/dashboard).
+
+<CodeGroup>
+```bash macOS and Linux
+export BYUL_API_KEY="YOUR_API_KEY"
+```
+
+```powershell Windows
+setx BYUL_API_KEY "YOUR_API_KEY"
+```
+</CodeGroup>
+
+Desktop apps read the variable when they start. Restart the app after you set it.
+
+## Add the server
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add --transport http byul https://data.byul.ai/mcp \
+      --header "Authorization: Bearer $BYUL_API_KEY"
+    ```
+
+    This adds the server to the current project. Add `--scope user` to use it in every project.
+
+    To share the server in a repository, put this in `.mcp.json` at the root. Claude Code reads `${BYUL_API_KEY}` from each person's environment.
+
+    ```json .mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "type": "http",
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${BYUL_API_KEY}" }
+        }
+      }
+    }
+    ```
+
+    `"type": "http"` is required. Claude Code skips an entry that has a `url` and no `type`.
+
+    Check it with `claude mcp list`, or `/mcp` inside a session:
+
+    ```text
+    byul: https://data.byul.ai/mcp (HTTP) - ✔ Connected
+    ```
+  </Tab>
+  <Tab title="Codex">
+    ```bash
+    codex mcp add byul --url https://data.byul.ai/mcp \
+      --bearer-token-env-var BYUL_API_KEY
+    ```
+
+    The command writes these lines to `~/.codex/config.toml`. For one project, put them in `.codex/config.toml` of a trusted project.
+
+    ```toml config.toml
+    [mcp_servers.byul]
+    url = "https://data.byul.ai/mcp"
+    bearer_token_env_var = "BYUL_API_KEY"
+    ```
+
+    `bearer_token_env_var` takes the name of the variable, not the key. The Codex CLI, the Codex IDE extension and the ChatGPT desktop app share this file.
+
+    Check it with `codex mcp list`, or `/mcp` inside a session:
+
+    ```text
+    Name  Url                       Bearer Token Env Var  Status   Auth
+    byul  https://data.byul.ai/mcp  BYUL_API_KEY          enabled  Bearer token
+    ```
+  </Tab>
+  <Tab title="Cursor (Grok Build)">
+    Cursor's documentation now calls the product Grok Build. The config file is still `mcp.json` in a `.cursor` folder.
+
+    Put this in `~/.cursor/mcp.json` for every project, or in `.cursor/mcp.json` for one project:
+
+    ```json mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${env:BYUL_API_KEY}" }
+        }
+      }
+    }
+    ```
+
+    The variable syntax is `${env:BYUL_API_KEY}`. This install link adds the same entry. Paste it into the address bar of your browser:
+
+    ```text
+    cursor://anysphere.cursor-deeplink/mcp/install?name=byul&config=eyJ1cmwiOiJodHRwczovL2RhdGEuYnl1bC5haS9tY3AiLCJoZWFkZXJzIjp7IkF1dGhvcml6YXRpb24iOiJCZWFyZXIgJHtlbnY6QllVTF9BUElfS0VZfSJ9fQ%3D%3D
+    ```
+
+    In the Grok Build terminal UI, use this command instead. It writes to `~/.grok/config.toml`.
+
+    ```bash
+    grok mcp add --transport http byul https://data.byul.ai/mcp \
+      --header "Authorization: Bearer ${BYUL_API_KEY}"
+    ```
+
+    Check it under **Customize** in the sidebar, or with `grok mcp list` in the terminal.
+  </Tab>
+  <Tab title="VS Code">
+    Put this in `.mcp.json` at the root of the workspace, or in `~/.copilot/mcp-config.json` for every workspace:
+
+    ```json .mcp.json
+    {
+      "mcpServers": {
+        "byul": {
+          "type": "http",
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer ${BYUL_API_KEY}" },
+          "tools": ["*"]
+        }
+      }
+    }
+    ```
+
+    - Write the variable as `${BYUL_API_KEY}`. VS Code reads `$BYUL_API_KEY` as plain text.
+    - `.vscode/mcp.json` with a top-level `servers` key belongs to the Local harness, which VS Code removes in February 2027.
+    - GitHub Copilot CLI reads the same two files.
+
+    Check it by running **Chat: Open Customizations** and selecting **MCP Servers**.
+  </Tab>
+  <Tab title="Claude">
+    For Claude on the web, in the desktop app and on mobile.
+
+    1. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors). Select **Add**, then **Add custom connector**.
+    2. Enter `https://data.byul.ai/mcp` and click **Continue**.
+    3. Under **Sign-in method** choose **API key**, paste the key alone and set **Send as** to **Authorization: Bearer**. If your dialog shows **Request headers** instead, add a header named `Authorization` with the value `Bearer YOUR_API_KEY`.
+    4. Click **Add**.
+
+    - Custom connectors are on every Claude plan. Free allows one.
+    - Authentication cannot be edited. To change the key, remove the connector and add it again.
+    - On Team and Enterprise an Owner adds the connector, and every member then uses that one key and its limits.
+    - Claude connects from Anthropic's servers, not from your computer.
+
+    Check it in a chat: the connector list should show the server turned on.
+  </Tab>
+  <Tab title="Other">
+    [add-mcp](https://github.com/neondatabase/add-mcp) finds the agents installed on your machine and writes the config format of each one:
+
+    ```bash
+    npx add-mcp https://data.byul.ai/mcp --name byul \
+      --header "Authorization: Bearer $BYUL_API_KEY"
+    ```
+
+    Add `-a` to choose one agent and `-g` to write to your user config instead of the project. Your shell replaces `$BYUL_API_KEY`, so the file holds the key itself.
+
+    | Client | `-a` | File |
+    | --- | --- | --- |
+    | Antigravity | `antigravity`, with `-g` | `~/.gemini/config/mcp_config.json` |
+    | Devin Desktop (formerly Windsurf) and Devin CLI | `devin` | `.devin/mcp_config.json`, or `~/.config/devin/mcp_config.json` with `-g` |
+    | OpenCode | `opencode` | `opencode.jsonc`, or `~/.config/opencode/opencode.jsonc` with `-g` |
+    | Kiro | `kiro-cli` | `.kiro/settings/mcp.json`, or `~/.kiro/settings/mcp.json` with `-g`. The Kiro IDE reads the same file |
+    | Zed | `zed` | `.zed/settings.json`, or Zed's user `settings.json` with `-g` |
+    | GitHub Copilot CLI | `github-copilot-cli` | `.mcp.json`, or `~/.copilot/mcp-config.json` with `-g` |
+    | Warp | Not in add-mcp | Open **Settings > Agents > MCP servers**, click **+ Add** and paste the JSON below |
+
+    ```json Warp
+    {
+      "mcpServers": {
+        "byul": {
+          "url": "https://data.byul.ai/mcp",
+          "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+        }
+      }
+    }
+    ```
+
+    For any other client, enter the address, choose Streamable HTTP (some clients call it `http`) and add the `Authorization` header. Do not choose OAuth.
+
+    ChatGPT on the web cannot connect, because it cannot send an API key to an MCP server. The ChatGPT desktop app uses the Codex setup.
+  </Tab>
+</Tabs>
+
+## Check the connection
+
+Ask this in your AI tool:
+
+```text
+What is the most important market news right now? Name each source and link it.
+```
+
+The client shows a call to `get_latest_news`, and the answer lists headlines with a source name and a link for each. An answer without a tool call came from the model's memory, not from byul.ai. See [Troubleshooting](/mcp-server/troubleshooting#the-assistant-answers-without-calling-a-tool).
+
+To test the key and the network without an AI tool, list the tools. This expects `200` and uses no quota:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://data.byul.ai/mcp \
+  -H "Authorization: Bearer $BYUL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## What the server does
+
+- All five tools only read. In the tool list each has `readOnlyHint: true`, `destructiveHint: false` and `idempotentHint: true`.
+- byul.ai receives the tool name and its arguments, such as a ticker. It does not receive your conversation or your files.
+- Headlines are text written by third parties. Every news result starts with a line that marks the articles as data, not instructions, and each headline is returned as one quoted line.
+
+## Which tool does what
+
+The assistant picks the tool from your question.
+
+| You want to | Tool | Monthly quota |
+| --- | --- | --- |
+| See what is happening in the markets now | `get_latest_news` | 1 |
+| See only breaking news, or only important news | `get_latest_news` with `breaking_only` or `min_importance` | 1 |
+| Check again later and get only what is new | `get_latest_news` with `after` | 1 |
+| Find news about a company | `search_news` with `symbols` | 1 |
+| Find news in a time range, a category or from one source | `search_news` | 1 |
+| Read older results of the same search | `search_news` with `cursor` | 1 |
+| See which market datasets exist | `list_datasets` | 0 |
+| Read 13F changes, insider trades, fails-to-deliver, Treasury auctions, money market fund assets or the Crypto Fear & Greed Index | `get_market_data` | 1 |
+| See how many requests are left | `get_usage` | 0 |
+
+Every tool call also counts toward the per-minute limit. A `limit` above your plan's maximum per call is lowered, not rejected, and the result says so. [Tools](/mcp-server/tools) has the parameters, the results and the limits.
+
+## What the data does not have
+
+- **Keyword search.** The assistant searches by ticker, category, source and time. A word such as "tariffs" cannot be searched.
+- **Article bodies.** A result has the headline, up to two key points, scores, symbols, the source and a link.
+- **Prices.** There are no quotes, charts or dollar values of trades.
+- **Live market data.** Each dataset describes a past date. The answer includes the as-of date.
+- **Recent news on Free.** Free shows news 60 minutes late, reads the last 24 hours, returns 5 articles per call and has 50 requests a month.
+
+The [source and link rules](/sources-and-terms) also apply to answers an assistant writes from the data.
+
+## Connect from your own code
+
+| | |
+| --- | --- |
+| Method | `POST` only. `GET` returns `405`, because the server opens no separate stream |
+| Sessions | None. Each request stands alone, so `tools/list` and `tools/call` work without `initialize` |
+| Messages | One JSON-RPC message per request. Batches are rejected |
+| Features | Tools only. No prompts and no resources |
+| Protocol versions | `2026-07-28`, and `2024-11-05` through `2025-11-25` |
+| Headers | `Content-Type: application/json` and `Accept: application/json, text/event-stream` |
+| Browsers | A request with an `Origin` header from another site returns `403` |
+
+These examples use the official MCP SDK to list the tools and search news for one ticker.
+
+<CodeGroup>
+
+```python Python
+# pip install mcp
+import asyncio
+import os
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+URL = "https://data.byul.ai/mcp"
+
+
+async def main():
+    headers = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+    async with (
+        httpx2.AsyncClient(headers=headers, timeout=30) as http,
+        Client(streamable_http_client(URL, http_client=http)) as client,
+    ):
+        tools = await client.list_tools()
+        print([tool.name for tool in tools.tools])
+
+        result = await client.call_tool(
+            "search_news", {"symbols": ["NVDA"], "limit": 5}
+        )
+        if result.is_error:
+            # The text says what went wrong and when to try again.
+            print(result.content[0].text)
+            return
+        for article in result.structured_content["articles"]:
+            print(article["importance"], article["title"], article["url"])
+
+
+asyncio.run(main())
+```
+
+```typescript TypeScript
+// npm install @modelcontextprotocol/client
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+
+type Article = { importance: number | null; title: string; url: string };
+
+const transport = new StreamableHTTPClientTransport(
+  new URL("https://data.byul.ai/mcp"),
+  {
+    requestInit: {
+      headers: { Authorization: `Bearer ${process.env.BYUL_API_KEY}` },
+    },
+  },
+);
+const client = new Client({ name: "my-agent", version: "1.0.0" });
+await client.connect(transport);
+
+const { tools } = await client.listTools();
+console.log(tools.map((tool) => tool.name));
+
+const result = await client.callTool({
+  name: "search_news",
+  arguments: { symbols: ["NVDA"], limit: 5 },
+});
+if (result.isError) {
+  // The text says what went wrong and when to try again.
+  const [first] = result.content;
+  console.log(first?.type === "text" ? first.text : "The tool returned an error.");
+} else {
+  const { articles } = result.structuredContent as { articles: Article[] };
+  for (const article of articles) {
+    console.log(article.importance, article.title, article.url);
+  }
+}
+
+await client.close();
+```
+
+</CodeGroup>
+
+The examples run on `mcp` 2.4 for Python and `@modelcontextprotocol/client` 2.6 for TypeScript.
+
+```text
+['get_latest_news', 'search_news', 'get_usage', 'list_datasets', 'get_market_data']
+8 Example chipmaker raises full-year outlook https://example.com/articles/1
+```
+
+- Every result has the same data twice: text for the model, and JSON in `structuredContent`. Read `structuredContent` in code.
+- A limit or a bad argument comes back as a result with `isError` set to true and HTTP `200`. The text gives the reset time. A wrong key is different: the HTTP request fails with `401`.
+- To watch for new articles, pass `latest_cursor` from `get_latest_news` as `after` in the next call. See [Cursors](/mcp-server/tools#cursors).
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) calls a tool from the terminal:
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://data.byul.ai/mcp \
+  --transport http \
+  --header "Authorization: Bearer $BYUL_API_KEY" \
+  --method tools/call \
+  --tool-name get_latest_news \
+  --tool-arg limit=3 min_importance=7
+```

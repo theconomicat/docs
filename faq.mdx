@@ -1,0 +1,44 @@
+---
+title: "FAQ"
+description: "Short answers to common questions, with links to the details."
+---
+
+## Getting started
+
+| Question | Answer |
+| --- | --- |
+| How do I get a key? | Sign in to the [developer dashboard](https://www.byul.ai/developers/dashboard) with Google or Apple and create one. Free needs no card. Then follow the [Quickstart](/quickstart) |
+| What is the Free plan for? | Checking the connection and the response format: 50 requests a month, 5 articles per request, news delayed by 60 minutes. It does not run a program. See [Plans and limits](/plans) |
+| Is there an SDK, a sandbox or a test key? | No. The API is HTTPS and JSON, and Free has the same endpoints and response format as the paid plans. You can generate a client from the OpenAPI document in [Docs for agents](/docs-for-agents) |
+
+## Data
+
+| Question | Answer |
+| --- | --- |
+| Why are `title_ko`, `title_ja` and `key_points` `null`? | Most sources provide the headline only. [`GET /v1/sources`](/api-reference/compliance/list-sources) shows what each source provides in `fields` |
+| Can I search by keyword? | No. Filter by symbol, category, importance, source, breaking flag and time. If you [store the news yourself](/recipes/realtime-to-database), you can search your own copy |
+| How far back does the news go? | World news starts on November 13, 2025 and Korean news on June 10, 2026. You can read 24 hours on Free, 7 days on Dev, 365 days on Pro and everything on Business |
+| Why did an article disappear? | It was withdrawn, or it is now older than your plan's history. Requesting it returns `404`. If you store articles, [delete withdrawn ones within 24 hours](/sources-and-terms#delete-withdrawn-articles-within-24-hours) |
+
+## Requests and limits
+
+| Question | Answer |
+| --- | --- |
+| What counts as one request? | One REST request or one MCP tool call, however many articles it returns. WebSocket messages are not counted. See [Rate limits](/rate-limits#what-counts) |
+| I get `429`. What now? | Read `code`. `rate_limited`: wait for `Retry-After` seconds and retry. `quota_exceeded`: retrying does not help until the monthly reset. Nothing is charged for going over |
+| When does my monthly quota reset? | On your account's own date, not on the first of the month, and every month on yearly billing too. `GET /v1/usage` gives the exact time |
+| How often can I poll? | Every 5 minutes fits Dev: about 8,928 requests a month. Every minute needs Pro: 43,200 or more. On Pro, [WebSocket](/websocket) delivers each article without polling |
+| Why does a request return `400` for a parameter that looks fine? | Unknown parameters are errors, so a typo such as `symbol` for `symbols` is reported. The response names it in `parameter` |
+| Why is my WebSocket connection refused with `403`? | WebSocket is part of Pro and Business. Use [polling](/polling) on Dev |
+| Does MCP use OAuth? | No. It uses the same API key in the `Authorization` header. Clients that only support OAuth sign-in cannot connect |
+| Can I call the REST API from a web page? | No. The API sends no CORS headers, so the browser blocks the request |
+
+## Using the data and billing
+
+| Question | Answer |
+| --- | --- |
+| Can I show headlines in my product? | On Business, with the source name and link next to each headline. See [what each plan allows](/sources-and-terms#what-each-plan-allows) |
+| Can I store or resell the data? | You can store it for your own use. You cannot resell it or offer it through your own API, on any plan. See [No redistribution](/sources-and-terms#no-redistribution) |
+| Is there yearly billing? | Yes. Dev is $190 a year and Pro is $990 a year, which is two months free. See [Billing](/billing) for upgrades, cancellation and refunds |
+
+For anything else, email [owner@byul.ai](mailto:owner@byul.ai) with the `request_id` from the response body or the `X-Request-Id` header.
