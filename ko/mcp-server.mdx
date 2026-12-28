@@ -186,6 +186,22 @@ setx BYUL_API_KEY "YOUR_API_KEY"
 
     그 밖의 클라이언트에서는 주소를 넣고, Streamable HTTP(`http`라고 부르는 곳도 있습니다)를 고르고, `Authorization` 헤더를 추가합니다. OAuth는 고르지 마세요.
 
+    로컬(stdio) 서버만 실행하는 클라이언트에서는 [`@byul/mcp`](https://www.npmjs.com/package/@byul/mcp)를 씁니다. Node.js 18.17 이상이 필요하고 도구는 같습니다.
+
+    ```json
+    {
+      "mcpServers": {
+        "byul": {
+          "command": "npx",
+          "args": ["-y", "@byul/mcp"],
+          "env": { "BYUL_API_KEY": "YOUR_API_KEY" }
+        }
+      }
+    }
+    ```
+
+    0.1.x는 더 이상 작동하지 않습니다. 쓰고 있었다면 키를 새로 만들고 `@byul/mcp@latest`로 적으세요.
+
     웹의 ChatGPT는 MCP 서버에 API 키를 보낼 수 없어 연결되지 않습니다. ChatGPT 데스크톱 앱은 Codex 설정을 씁니다.
   </Tab>
 </Tabs>

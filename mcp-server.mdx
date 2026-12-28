@@ -186,6 +186,22 @@ Desktop apps read the variable when they start. Restart the app after you set it
 
     For any other client, enter the address, choose Streamable HTTP (some clients call it `http`) and add the `Authorization` header. Do not choose OAuth.
 
+    If a client only starts local (stdio) servers, use [`@byul/mcp`](https://www.npmjs.com/package/@byul/mcp). It needs Node.js 18.17 or later and offers the same tools.
+
+    ```json
+    {
+      "mcpServers": {
+        "byul": {
+          "command": "npx",
+          "args": ["-y", "@byul/mcp"],
+          "env": { "BYUL_API_KEY": "YOUR_API_KEY" }
+        }
+      }
+    }
+    ```
+
+    Versions 0.1.x no longer work. If you used one, create a new key and write `@byul/mcp@latest`.
+
     ChatGPT on the web cannot connect, because it cannot send an API key to an MCP server. The ChatGPT desktop app uses the Codex setup.
   </Tab>
 </Tabs>
