@@ -41,8 +41,8 @@ info:
       It is the only endpoint that costs AI credits: 15 for `fast`, 50 for `research`.
     - AI credits are separate from the monthly request quota. Answers do not use the quota, and news
       requests do not use credits.
-    - Monthly credits do not carry over. Paid plans can buy a pack of 2,000 credits for $20 that does not
-      expire and is used after the monthly credits.
+    - Monthly credits do not carry over. Paid plans can buy packs of 500 to 30,000 credits that do not
+      expire and are used after the monthly credits.
     - Answers do not cover prices, quotes, charts, technical analysis or your own data, and they are not
       investment advice.
 
@@ -609,7 +609,7 @@ paths:
                   plan: dev
                   minute: { limit: 30, remaining: 29, reset_at: "2026-12-26T00:01:00.000Z" }
                   month: { limit: 10000, used: 1204, remaining: 8796, reset_at: "2027-01-01T00:00:00.000Z" }
-                  ai_credits: { monthly_limit: 75, monthly_used: 30, extra_remaining: 2000, remaining: 2045, reset_at: "2027-01-01T00:00:00.000Z" }
+                  ai_credits: { monthly_limit: 75, monthly_used: 30, extra_remaining: 1500, remaining: 1545, reset_at: "2027-01-01T00:00:00.000Z" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1222,7 +1222,7 @@ components:
         extra_remaining: { type: integer, description: Purchased credits left. They do not expire. }
         remaining: { type: integer, description: "Everything that can be spent now: what is left of the monthly credits and of the credits given once, plus `extra_remaining`." }
         reset_at: { type: string, format: date-time, description: "When the monthly credits return to `monthly_limit`, in UTC. Unused monthly credits do not carry over." }
-      example: { monthly_limit: 75, monthly_used: 30, extra_remaining: 2000, remaining: 2045, reset_at: "2027-01-01T00:00:00.000Z" }
+      example: { monthly_limit: 75, monthly_used: 30, extra_remaining: 1500, remaining: 1545, reset_at: "2027-01-01T00:00:00.000Z" }
     AnswerRequest:
       type: object
       description: A question and how to answer it. An unknown field returns 400.
