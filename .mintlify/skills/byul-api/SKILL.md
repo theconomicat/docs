@@ -1,10 +1,10 @@
 ---
 name: byul-api
-description: Integrate the byul.ai market news API (REST, WebSocket and MCP) into an app or agent. Use when the user mentions byul.ai, BYUL_API_KEY, data.byul.ai or docs.byul.ai, or asks to fetch, poll, stream, store or alert on byul.ai financial news headlines, importance scores, ticker news or its market datasets (13F changes, insider trades, fails-to-deliver, Treasury auctions, money market fund assets, Crypto Fear & Greed).
+description: Integrate the byul.ai market news API (REST, WebSocket and MCP) into an app or agent. Use when the user mentions byul.ai, BYUL_API_KEY, data.byul.ai or docs.byul.ai, or asks to fetch, poll, stream, store or alert on byul.ai financial news headlines, importance scores, ticker news or its market datasets (13F changes, insider trades, fails-to-deliver, Treasury auctions, money market fund assets, Crypto Fear & Greed), or to get written answers with sources from byul.ai (POST /v1/answers).
 compatibility: Needs network access to data.byul.ai and a byul.ai API key in the BYUL_API_KEY environment variable.
 metadata:
   author: byul.ai
-  version: "1.0.0"
+  version: "1.1.0"
   docs: https://docs.byul.ai
 ---
 
@@ -14,7 +14,7 @@ byul.ai returns financial news headlines with importance scores, tickers, the so
 
 ## Workflow
 
-1. Pick the interface from the table below. Default to REST polling.
+1. Pick the interface from the table below. Default to REST polling. For written answers to questions, use "Answers" instead of the polling loop.
 2. Start from the polling loop in this file, or from the page for the interface.
 3. Call `GET /v1/usage` and read `data.plan`. Pick the interval from "Polling interval by plan".
 4. Check your code against "Mistakes to avoid".
@@ -40,9 +40,10 @@ All three take `Authorization: Bearer $BYUL_API_KEY`. There is no OAuth, no SDK 
 | `GET /v1/news/{id}` | `{ data: article }` | 1 |
 | `GET /v1/data` | `{ data: [dataset] }` | 0 |
 | `GET /v1/data/{dataset}` | `{ data: [row], dataset, as_of, collected_at, has_more }` | 1 |
-| `GET /v1/usage` | `{ data: { plan, minute, month } }` | 0 |
+| `GET /v1/usage` | `{ data: { plan, minute, month, ai_credits } }` | 0 |
 | `GET /v1/sources` | `{ data: [{ id, name, domain, fields }] }` | 0 |
 | `GET /v1/removals` | `{ data: [{ id, removed_at }] }` | 0 |
+| `POST /v1/answers` | `{ data: answer, credits }` or an event stream | 0. Costs credits |
 
 Query parameters of `GET /v1/news`. Any other parameter returns `400`.
 
@@ -66,11 +67,32 @@ Errors are JSON with a stable `code`. Branch on `code`.
 | --- | --- | --- | --- |
 | 400 | `invalid_parameter`, `invalid_cursor`, `key_in_query` | No | Fix the request. On `invalid_cursor` start again without a cursor |
 | 401 | `invalid_key` | No | Stop and report |
+| 402 | `insufficient_credits` | No | Only on `POST /v1/answers`. Stop and report |
 | 403 | `https_required`, `plan_required` | No | Use `https://`. The plan does not include this request |
 | 404 | `not_found` | No | |
 | 429 | `rate_limited` | Yes | Wait `retry_after_seconds` seconds (body field, same value as the `Retry-After` header) |
 | 429 | `quota_exceeded` | No | Stop until `reset_at` (body field, RFC 3339) |
 | 500, 503 | `internal_error`, `temporarily_unavailable` | Yes | Wait `retry_after_seconds` seconds if present |
+
+## Answers
+
+`POST /v1/answers` returns a written answer to a market question with numbered sources. It is paid with credits (`fast` 15, `research` 50), not with the monthly quota.
+
+```bash
+curl "https://data.byul.ai/v1/answers" --max-time 130 \
+  -H "Authorization: Bearer $BYUL_API_KEY" -H "Content-Type: application/json" \
+  -d '{"question": "What is the latest on NVDA?", "mode": "fast"}'
+```
+
+- Body: `question` (3 to 2,000 characters), `mode` (`fast` by default, or `research`, which also reads the web), `stream` (`false` by default). Any other field returns `400`.
+- Response: `{ data: { id, mode, question, answer, sources: [{ index, type, title, url, publisher, published_at }], created_at }, credits: { charged, remaining } }`. `[1]` in `answer` points to `sources[].index`. `type` is `news`, `data` or `web`. `publisher` and `published_at` can be `null`.
+- With `"stream": true` the response is `text/event-stream`: `answer.started` `{ id, mode, created_at }`, then `answer.delta` `{ text }` many times, then `answer.completed` with the same object as the JSON response. A failure after the start is the event `error` `{ code, detail, request_id }`. Lines that start with `:` are comments.
+- `402` `insufficient_credits`: stop. `429` `rate_limited` (answers per minute or in progress) and `503`: wait `retry_after_seconds`, then send again.
+- Use a timeout of 120 seconds or more and never send again after a timeout: an abandoned request is still charged. A refused request is not charged, and credits for an answer byul.ai could not deliver come back by themselves.
+- Credits per plan: Free 15 once, Dev 75 a month, Pro 1,000, Business 6,000. Answers per minute: 1, 2, 10, 30. In progress at a time: 1, 1, 3, 10.
+- `answer` is text that can contain short Markdown lists. Answers have no prices, charts or investment advice, and such questions are still charged. Show `sources` with links wherever the answer is shown.
+- `ai_credits.remaining` in `GET /v1/usage` is the balance.
+- Details and streaming code: https://docs.byul.ai/ai-agents.md
 
 ## Polling loop
 
@@ -135,6 +157,7 @@ while True:
 - All times are UTC. `since` and `until` need a time zone. A bare date returns `400`.
 - Korean tickers look like `005930.KS`.
 - There is no keyword search, article body, summary, author, image, price, quote or candle.
+- `POST /v1/answers` takes a JSON body with only `question`, `mode` and `stream`. There is no `model`, `messages` or conversation history.
 - Two kinds of `429`: wait on `rate_limited`, stop on `quota_exceeded`.
 - Never retry `401`. 300 of them in one minute block the IP address for 10 minutes.
 - No CORS headers. Call from a server, a script or a desktop app, not from a web page.

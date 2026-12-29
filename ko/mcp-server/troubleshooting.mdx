@@ -106,6 +106,26 @@ Monthly quota used up: 50 requests. It resets at 2027-01-27T03:23:33.336Z. Do no
 
 이번 달 요청을 다 썼습니다. `get_usage`와 `list_datasets`는 세지 않으므로 계속 됩니다. 뉴스와 데이터 호출은 초기화 시각에 다시 되고, [요금제를 올리면](/ko/billing#올리기) 바로 됩니다. 초과 요금은 없습니다.
 
+### ask_market: 크레딧과 한도
+
+`ask_market`은 크레딧을 쓰고, 위의 두 한도에 더해 따로 둔 한도가 있습니다. 도구가 아래 오류 가운데 하나를 돌려주며 크레딧은 쓰지 않습니다.
+
+```text
+Not enough AI credits: this answer costs 50 and the account has 15 left. Do not call ask_market again. Tell the user that paid plans get new monthly credits when the billing period resets and can buy more at https://www.byul.ai/developers/dashboard. search_news and get_latest_news still work without credits.
+```
+
+15크레딧인 `fast`로 물어보거나, 월 크레딧을 기다리거나, 유료 요금제에서 [크레딧을 충전](/ko/billing#크레딧-충전)하세요. Free의 크레딧은 처음 한 번 주는 15입니다.
+
+```text
+The plan's per-minute limit for ask_market is reached. No credits were charged. Retry once in 41 seconds.
+```
+
+```text
+The plan's limit of answers in progress at the same time is reached. No credits were charged. Wait for the running answer to finish, then retry once.
+```
+
+기다렸다가 다시 물어보세요. 요금제별 한도는 [`ask_market`](/ko/mcp-server/tools#ask_market)에 있습니다.
+
 ### Too many requests from this IP address
 
 HTTP `429`에 `rate_limited` 코드와 `Retry-After` 헤더가 있고 `X-RateLimit` 헤더가 없으면, 요금제 한도가 아니라 [IP별 한도](/ko/plans#ip별-한도)입니다. 주로 올바른 키가 없는 요청에 걸립니다. 키를 고치고 `Retry-After`의 초만큼 기다리세요.
@@ -123,6 +143,10 @@ HTTP `429`에 `rate_limited` 코드와 `Retry-After` 헤더가 있고 `X-RateLim
 | `Unknown source. Use one of: byul-live, x, cnbc, ...` | 없는 출처 id입니다 | 오류에 나온 목록의 id를 씁니다 |
 | `The cursor is not valid. Pass latest_cursor from get_latest_news as after, or next_cursor from search_news as cursor, exactly as returned, or leave it out to start from the newest. ...` | 커서가 바뀌었거나 다른 매개변수에 들어갔습니다 | 커서 없이 다시 시작합니다 |
 | `treasury-auctions has no ticker symbols. Call again without symbols, for example {"dataset":"treasury-auctions"}. ...` | 종목이 없는 데이터에 `symbols`를 보냈습니다 | 종목 코드 없이 물어봅니다 |
+| `Input validation error: Invalid arguments for tool ask_market: mode: must be "fast" or "research", ...` | `mode`가 다른 값이거나 `question`이 3자에서 2,000자 사이가 아닙니다 | 그 길이에 맞는 질문으로 다시 물어봅니다 |
+| `byul.ai answers are temporarily unavailable. No credits were charged. Do not retry now; use search_news or get_latest_news instead, or tell the user to try again later. Request id: req_...` | 지금은 답변을 쓸 수 없습니다 | 나중에 다시 물어보거나 뉴스 제목을 물어봅니다. 크레딧은 쓰지 않았습니다 |
+| `The answer could not be completed on the byul.ai side. No credits were charged. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | 시작한 뒤에 답변이 실패했습니다. 크레딧은 돌아왔습니다 | 1분 뒤에 다시 물어봅니다 |
+| `The call was cancelled before the answer finished.` | 클라이언트가 호출을 취소했습니다. 크레딧은 돌아오지 않습니다 | 클라이언트의 도구 시간 제한을 늘리거나 `fast`로 물어봅니다 |
 | `Tool search_web not found` | 클라이언트가 byul.ai에 없는 도구를 불렀습니다. 이것은 도구 결과가 아니라 프로토콜 오류입니다 | 다시 연결해 클라이언트가 도구 목록을 새로 받게 합니다 |
 | `byul.ai news is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | 지금 byul.ai가 뉴스를 읽지 못합니다 | 1분 기다립니다. 이 호출은 세지 않았습니다 |
 | `This byul.ai dataset is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | 지금 데이터 하나를 읽지 못합니다 | 1분 기다립니다. 뉴스는 계속 됩니다 |
@@ -155,6 +179,10 @@ Free에서는 byul.ai가 받은 뒤 60분이 지나야 뉴스가 보입니다. `
 
 - **요금제마다 한 번에 받는 최대 건수가 있습니다.** Free는 5건, Dev는 20건, Pro와 Business는 50건입니다. 더 큰 `limit`은 낮춰지고, 글에 `limit was lowered from 20 to 5, the most the free plan returns per call.`이 나옵니다.
 - **결과가 줄었습니다.** 결과에는 크기 제한이 있습니다. 제한에 닿으면 `truncated`가 `true`이고 글에 `The list was shortened to fit the response size limit.`이 나옵니다. AI에게 이어서 보여 달라고 하세요. 결과에 든 커서를 쓰므로 빠지는 뉴스는 없습니다. [크기 제한과 truncated](/ko/mcp-server/tools#크기-제한과-truncated)를 보세요.
+
+### ask_market이 답이 오기 전에 끊길 때
+
+`research` 답변은 다른 도구보다 오래 걸리고, 오래 걸리는 도구 호출을 끊는 클라이언트가 있습니다. 클라이언트의 도구 시간 제한을 늘리거나 `fast`로 물어보세요. 답이 오기 전에 클라이언트가 호출을 취소하면 도구가 `The call was cancelled before the answer finished.`를 돌려주고 크레딧은 돌아오지 않습니다. byul.ai 쪽 문제로 답을 전하지 못한 경우에는 자동으로 돌아옵니다.
 
 ### 한도 오류 뒤에도 AI가 계속 호출할 때
 

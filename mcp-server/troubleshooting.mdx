@@ -106,6 +106,26 @@ Monthly quota used up: 50 requests. It resets at 2027-01-27T03:23:33.336Z. Do no
 
 You used this month's requests. `get_usage` and `list_datasets` still work, because they do not count. News and data calls work again at the reset time, or right away after you [upgrade](/billing#upgrade). There are no overage charges.
 
+### ask_market: credits and limits
+
+`ask_market` is paid with credits and has limits of its own, on top of the two above. The tool returns one of these errors, and nothing is charged.
+
+```text
+Not enough AI credits: this answer costs 50 and the account has 15 left. Do not call ask_market again. Tell the user that paid plans get new monthly credits when the billing period resets and can buy more at https://www.byul.ai/developers/dashboard. search_news and get_latest_news still work without credits.
+```
+
+Ask for `fast`, which costs 15, wait for the monthly credits or buy a [credit pack](/billing#credit-packs) on a paid plan. Free has 15 credits once.
+
+```text
+The plan's per-minute limit for ask_market is reached. No credits were charged. Retry once in 41 seconds.
+```
+
+```text
+The plan's limit of answers in progress at the same time is reached. No credits were charged. Wait for the running answer to finish, then retry once.
+```
+
+Wait and ask again. The limits per plan are in [`ask_market`](/mcp-server/tools#ask_market).
+
 ### Too many requests from this IP address
 
 An HTTP `429` with the code `rate_limited` and a `Retry-After` header, but without the `X-RateLimit` headers, is the [limit per IP address](/plans#limits-per-ip-address), not your plan's limit. It mostly affects requests without a valid key. Fix the key and wait for the seconds in `Retry-After`.
@@ -123,6 +143,10 @@ These arrive as a tool result with `isError` set to true, so the assistant reads
 | `Unknown source. Use one of: byul-live, x, cnbc, ...` | The source id does not exist | Use an id from the list in the error |
 | `The cursor is not valid. Pass latest_cursor from get_latest_news as after, or next_cursor from search_news as cursor, exactly as returned, or leave it out to start from the newest. ...` | A cursor was changed, or used in the wrong parameter | Start again without a cursor |
 | `treasury-auctions has no ticker symbols. Call again without symbols, for example {"dataset":"treasury-auctions"}. ...` | `symbols` was sent for a dataset that has none | Ask without a ticker |
+| `Input validation error: Invalid arguments for tool ask_market: mode: must be "fast" or "research", ...` | `mode` has another value, or `question` is not 3 to 2,000 characters long | Ask again with a question of that length |
+| `byul.ai answers are temporarily unavailable. No credits were charged. Do not retry now; use search_news or get_latest_news instead, or tell the user to try again later. Request id: req_...` | No answer can be written right now | Ask later, or ask for the headlines. Nothing was charged |
+| `The answer could not be completed on the byul.ai side. No credits were charged. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | The answer failed after it started. The credits came back | Wait a minute and ask again |
+| `The call was cancelled before the answer finished.` | The client cancelled the call. The credits are not returned | Raise the tool timeout of the client, or ask for `fast` |
 | `Tool search_web not found` | The client called a tool that byul.ai does not have. This one is a protocol error, not a tool result | Reconnect so the client reloads the tool list |
 | `byul.ai news is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | byul.ai cannot read news right now | Wait a minute. The call was not counted |
 | `This byul.ai dataset is temporarily unavailable. This call was not counted. Retry once in a minute; if it fails again, stop and tell the user. Request id: req_...` | One dataset cannot be read right now | Wait a minute. News still works |
@@ -155,6 +179,10 @@ On Free, news is shown 60 minutes after byul.ai receives it. `get_usage` shows t
 
 - **Your plan has a maximum per call.** Free returns at most 5, Dev 20, Pro and Business 50. A higher `limit` is lowered, and the text says `limit was lowered from 20 to 5, the most the free plan returns per call.`
 - **The result was shortened.** A result has a size limit. When it is reached, `truncated` is `true` and the text says `The list was shortened to fit the response size limit.` Ask the assistant to continue. It uses the cursor in the result, and no article is skipped. See [Size limit and truncated](/mcp-server/tools#size-limit-and-truncated).
+
+### ask_market stops before the answer arrives
+
+A `research` answer takes longer than the other tools, and some clients give up on a long tool call. Raise the tool timeout in your client, or ask for `fast`. If the client cancels the call before the answer arrives, the tool returns `The call was cancelled before the answer finished.` and the credits are not returned. When byul.ai itself cannot deliver the answer, they come back by themselves.
 
 ### The assistant keeps calling after a limit error
 

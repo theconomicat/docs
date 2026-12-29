@@ -148,9 +148,14 @@ curl "https://data.byul.ai/v1/usage" \
   "data": {
     "plan": "free",
     "minute": { "limit": 5, "remaining": 4, "reset_at": "2026-12-26T00:01:00.000Z" },
-    "month": { "limit": 50, "used": 4, "remaining": 46, "reset_at": "2027-01-20T08:30:00.000Z" }
+    "month": { "limit": 50, "used": 4, "remaining": 46, "reset_at": "2027-01-20T08:30:00.000Z" },
+    "ai_credits": { "monthly_limit": 0, "monthly_used": 0, "extra_remaining": 0, "remaining": 15, "reset_at": "2027-01-20T08:30:00.000Z" }
   }
 }
 ```
+
+`ai_credits`는 [AI 답변](/ko/answers)에 쓰는 크레딧 잔액입니다. `month`와는 따로 셉니다.
+
+요청 한 번으로 출처가 달린 답을 받으려면 [AI 답변](/ko/answers)을 보세요.
 
 다음에 볼 문서는 [AI에게 구현 맡기기](/ko/ai-agents), [새 뉴스 폴링하기](/ko/polling), [WebSocket으로 실시간 받기](/ko/websocket), [MCP 연결](/ko/mcp-server), [금융 데이터](/ko/market-data)입니다. 다른 사람에게 제목을 보여 주기 전에 [출처와 이용 조건](/ko/sources-and-terms)을 읽으세요.

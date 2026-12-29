@@ -1,0 +1,127 @@
+---
+title: "Post a daily answer to Slack"
+sidebarTitle: "Daily answer"
+description: "Ask one market question every morning and post the answer with its sources to a Slack channel."
+---
+
+This script runs once a day. It sends one question to `POST https://data.byul.ai/v1/answers` and posts the answer and its numbered sources to a Slack incoming webhook.
+
+| Schedule | `MODE` | Credits in a 31-day month | Covered by |
+| --- | --- | --- | --- |
+| Every day | `fast` | 465 | Pro's 1,000 monthly credits. On Dev, the 75 monthly credits and a credit pack |
+| Weekdays | `fast` | 345 at most | The same |
+| Every day | `research` | 1,550 | Business's 6,000 monthly credits. On Pro, the 1,000 monthly credits and a credit pack |
+
+Free has 15 credits once, which is one `fast` answer. A channel that only you read is personal use, which Dev allows. A channel your coworkers read is internal business use, which needs Pro or Business. See [what each plan allows](/sources-and-terms#what-each-plan-allows).
+
+## Before you start
+
+Create a byul.ai key in the [developer dashboard](https://www.byul.ai/developers/dashboard) and a Slack [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks) for your channel.
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
+```
+
+## The script
+
+```python Python
+# pip install requests. Save as daily_answer.py
+import os
+import sys
+import time
+
+import requests
+
+ANSWERS_URL = "https://data.byul.ai/v1/answers"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WEBHOOK = os.environ["SLACK_WEBHOOK_URL"]
+QUESTION = "What are the three most important news items for US stocks since yesterday?"
+MODE = "fast"  # 15 credits. "research" costs 50
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def ask():
+    for _ in range(3):
+        # No retry on a timeout: the first request may still be answered and charged
+        res = requests.post(
+            ANSWERS_URL, headers=HEADERS, json={"question": QUESTION, "mode": MODE}, timeout=130
+        )
+        if res.ok:
+            return res.json()
+        problem = res.json() if "json" in res.headers.get("Content-Type", "") else {}
+        code = problem.get("code")
+        if code == "rate_limited" or res.status_code >= 500:
+            # nothing was charged, or the credits came back
+            time.sleep(int(res.headers.get("Retry-After", 30)))
+            continue
+        # insufficient_credits, invalid_parameter, invalid_key: the answer stays the same
+        sys.exit(f"{res.status_code} {code}: {problem.get('detail')}")
+    sys.exit("No answer after 3 attempts")
+
+
+def post_to_slack(body):
+    data = body["data"]
+    lines = [f"*{escape(data['question'])}*", "", escape(data["answer"]), ""]
+    for source in data["sources"]:
+        publisher = f" | {escape(source['publisher'])}" if source["publisher"] else ""
+        lines.append(f"[{source['index']}] <{source['url']}|{escape(source['title'])}>{publisher}")
+    lines += ["", "_Automated answer. Not investment advice._"]
+    res = requests.post(WEBHOOK, json={"text": "\n".join(lines), "unfurl_links": False}, timeout=10)
+    res.raise_for_status()
+
+
+body = ask()
+post_to_slack(body)
+print(f"posted {body['data']['id']}, credits left: {body['credits']['remaining']}")
+```
+
+```bash
+python daily_answer.py
+```
+
+The message looks like this in Slack:
+
+```text
+What are the three most important news items for US stocks since yesterday?
+
+Example central bank held rates steady [1]. Example chipmaker raised its full-year outlook [2].
+
+[1] Example central bank holds rates steady | byul.ai
+[2] Example chipmaker raises full-year outlook | Example News
+
+Automated answer. Not investment advice.
+```
+
+The answer in this example is made up.
+
+## How it works
+
+- One run is one answer, so the cost is fixed: 15 credits with `fast`, 50 with `research`. Answers do not use the monthly request quota.
+- `timeout=130` leaves room for a `research` answer. A request that times out on your side is not sent again, because the first one may still be answered and charged.
+- `rate_limited` and `5xx` are sent again after `Retry-After`. Neither one costs credits: a refused request is not charged, and credits for an answer byul.ai could not deliver come back by themselves.
+- `insufficient_credits` stops the script. Sending the request again does not help until the monthly credits arrive or you buy a pack.
+- The question is asked in English, so the answer is in English. Ask in another language to get the answer in that language.
+
+To run it on weekdays with cron at 07:00 UTC:
+
+```bash
+0 7 * * 1-5 cd /path/to/answer && BYUL_API_KEY=YOUR_API_KEY SLACK_WEBHOOK_URL=YOUR_WEBHOOK_URL python daily_answer.py
+```
+
+## Adapt it
+
+| Goal | Change |
+| --- | --- |
+| More background in the answer | Set `MODE = "research"`. It costs 50 credits and takes longer |
+| Your own stocks | Name the tickers in `QUESTION`, such as "What is new for NVDA, TSLA and AAPL since yesterday?" |
+| An answer in Korean | Write `QUESTION` in Korean |
+| Stop before the credits run out | Exit when `body["credits"]["remaining"]` falls below the cost of the next answer, and alert yourself |
+
+## Rules to keep
+
+- The numbered sources stay with the answer, each as a link. See [Answers](/sources-and-terms#answers).
+- Answers do not include prices, charts or investment advice, so do not ask for them.

@@ -1,6 +1,6 @@
 ---
 title: "Sources and terms"
-description: "What to show, what you may not do, and what to delete."
+description: "What to show, what you may not do, what to delete, and how answers and questions are handled."
 ---
 
 This page sums up the conditions for using the data. The full conditions are in the [terms of service](https://www.byul.ai/developers/terms).
@@ -9,6 +9,7 @@ This page sums up the conditions for using the data. The full conditions are in 
 
 - **News** comes from publishers, posts on X and byul.ai breaking news, which includes feeds received from partners. [`GET /v1/sources`](/api-reference/compliance/list-sources) lists the sources available now, and the list can change. byul.ai sets `importance` and `sentiment`. They do not come from the publisher.
 - **Market data** comes from the U.S. Securities and Exchange Commission, the U.S. Department of the Treasury, the Office of Financial Research and alternative.me. These organizations do not endorse byul.ai or your product.
+- **Answers** are written automatically from the news and market data above and, in `research` mode, from pages on the web. Each answer lists the sources it cites.
 
 ## Show the source and the link
 
@@ -28,6 +29,18 @@ The same applies to messages a program sends, such as a chat alert or an email, 
 ```text
 Example chipmaker raises full-year outlook (Example News) https://example.com/articles/1
 ```
+
+## Answers
+
+These conditions apply to what [`POST /v1/answers`](/answers) and the MCP tool `ask_market` return.
+
+- **Show the sources.** Wherever you show an answer, show its `sources` with it: the number, the title as a link to `url`, and `publisher` when it is not `null`. Do not remove a source the answer cites.
+- **The plan decides the audience.** The table below applies to answers too: yourself on Dev, your coworkers on Pro, and users of your own service on Business.
+- **No redistribution.** You may not offer answers through your own API, MCP server or file download.
+- **Not investment advice.** Answers are reference material. Do not present them as investment advice.
+- **Not allowed.** You may not use answers for illegal activity, to infringe the rights of others, for security attacks, to work out how the service is built, or to train a competing model.
+- **Rights stay with the publishers.** An answer cites news and web pages that belong to their publishers. byul.ai does not grant you rights to them.
+- **How questions are handled.** To write an answer, byul.ai may send the question to outside service providers that process it. byul.ai does not store the text of questions or answers.
 
 ## What each plan allows
 
@@ -80,4 +93,4 @@ If you own content that appears here and want it removed, email [owner@byul.ai](
 
 ## Not investment advice
 
-The data is for information only. It is not investment advice or a recommendation to buy or sell anything. Headlines, scores, sentiment, symbols, translations and market data can be wrong, late or missing. Form 13F and Form 4 data describes past positions and trades, not what anyone is buying or selling now. Check the source before you act on them.
+The data is for information only. It is not investment advice or a recommendation to buy or sell anything. Headlines, scores, sentiment, symbols, translations and market data can be wrong, late or missing. Answers are written automatically and can be wrong too. Form 13F and Form 4 data describes past positions and trades, not what anyone is buying or selling now. Check the source before you act on them.

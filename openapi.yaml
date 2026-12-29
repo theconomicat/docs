@@ -15,8 +15,8 @@ info:
 
     Basics:
 
-    - Every request is a `GET` to `https://data.byul.ai`. Every `/v1` path needs an API key in the
-      `Authorization` header. `http://` and keys in the URL are rejected.
+    - Every request is a `GET` to `https://data.byul.ai`, except `POST /v1/answers`. Every `/v1` path needs
+      an API key in the `Authorization` header. `http://` and keys in the URL are rejected.
     - `GET /` and `GET /openapi.json` need no key. `GET /` returns the addresses of the docs, this document,
       the MCP server and the WebSocket stream.
     - Unknown query parameters return 400, so a misspelled filter is reported instead of ignored.
@@ -35,6 +35,24 @@ info:
     | Dev | 10,000 | 30 | 20 | none | 7 days |
     | Pro | 1,000,000 | 300 | 50 | none | 365 days |
 
+    Answers:
+
+    - `POST /v1/answers` takes a market question and returns a written answer with numbered sources.
+      It is the only endpoint that costs AI credits: 15 for `fast`, 50 for `research`.
+    - AI credits are separate from the monthly request quota. Answers do not use the quota, and news
+      requests do not use credits.
+    - Monthly credits do not carry over. Paid plans can buy a pack of 2,000 credits for $20 that does not
+      expire and is used after the monthly credits.
+    - Answers do not cover prices, quotes, charts, technical analysis or your own data, and they are not
+      investment advice.
+
+    | Plan | AI credits | Answers per minute | Answers in progress at a time |
+    | --- | --- | --- | --- |
+    | Free | 15, once | 1 | 1 |
+    | Dev | 75 a month | 2 | 1 |
+    | Pro | 1,000 a month | 10 | 3 |
+    | Business | 6,000 a month | 30 | 10 |
+
     The same data is available to AI agents as an MCP server at `https://data.byul.ai/mcp`.
     A guide written for AI coding agents is at `https://docs.byul.ai/ai-agents.md`.
 servers:
@@ -49,6 +67,8 @@ tags:
     description: Headlines with importance, sentiment and ticker symbols. Read them newest first, or in arrival order to poll for new ones.
   - name: Data
     description: Six datasets from public filings and official statistics, on every plan. Each is the latest snapshot only. No prices are provided.
+  - name: Answers
+    description: Written answers to market questions, with numbered sources. Paid in AI credits, not in the monthly request quota.
   - name: Compliance
     description: The sources available now, and the withdrawn articles you must delete. Neither endpoint counts toward your monthly quota.
   - name: Account
@@ -463,6 +483,101 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/answers:
+    post:
+      tags: [Answers]
+      operationId: createAnswer
+      summary: Ask a market question
+      description: |
+        Returns a written answer with numbered sources. Markers such as `[1]` in `answer` point to
+        `sources[].index`. The answer is written in the language of the question.
+
+        - `fast` reads byul.ai news and market data and costs 15 AI credits.
+        - `research` also reads pages from the web and costs 50 AI credits.
+
+        News is read within your plan's delay and history. Answers are not stored, so keep the response
+        if you need it again.
+
+        Credits are taken when the answer starts. If byul.ai cannot deliver the answer (a `5xx` response,
+        or an `error` event in a stream), they come back by themselves. If you close the connection before
+        the answer is complete, they are not returned. A request that is refused charges nothing.
+        An answer does not count toward the monthly request quota.
+
+        An answer takes longer than the other endpoints, so set a generous client timeout and do not send
+        the same question again while you wait. With `"stream": true` the response is `text/event-stream`:
+
+        | Event | `data` | Meaning |
+        | --- | --- | --- |
+        | `answer.started` | `{ "id", "mode", "created_at" }` | The answer has started |
+        | `answer.delta` | `{ "text" }` | The next piece of the answer. Append it. Sent many times |
+        | `answer.completed` | The same object as the JSON response | The full answer, its sources and `credits` |
+        | `error` | `{ "code", "detail", "request_id" }` | The answer failed after it started. The stream ends |
+
+        While nothing else is sent, the comment line `: keep-alive` arrives every 15 seconds.
+        A request that is refused before the answer starts gets a normal error response, not an event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerRequest" }
+            example:
+              question: What is the latest on NVDA?
+              mode: fast
+      responses:
+        "200":
+          description: 'The answer. With `"stream": true` it arrives as server-sent events instead of one JSON body.'
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+            X-Quota-Remaining: { $ref: "#/components/headers/QuotaRemaining" }
+            X-Quota-Reset: { $ref: "#/components/headers/QuotaReset" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnswerResponse" }
+              example:
+                data:
+                  id: ans_8c2f4b7a9d1e4f60a3b5c7d9
+                  mode: fast
+                  question: What is the latest on NVDA?
+                  answer: "Example chipmaker raised its full-year outlook this week [1]. Two of its officers reported share sales earlier this month [2]."
+                  sources:
+                    - index: 1
+                      type: news
+                      title: Example chipmaker raises full-year outlook
+                      url: https://example.com/articles/1
+                      publisher: Example News
+                      published_at: "2026-12-29T01:20:00.000Z"
+                    - index: 2
+                      type: data
+                      title: Large insider trades (Form 4)
+                      url: https://www.sec.gov/search-filings
+                      publisher: U.S. Securities and Exchange Commission
+                      published_at: null
+                  created_at: "2026-12-29T01:31:07.000Z"
+                credits: { charged: 15, remaining: 985 }
+            text/event-stream:
+              schema:
+                type: string
+                description: "Server-sent events. Each event is an `event:` line and a `data:` line holding one JSON object, followed by an empty line."
+              example: |
+                event: answer.started
+                data: {"id":"ans_8c2f4b7a9d1e4f60a3b5c7d9","mode":"fast","created_at":"2026-12-29T01:31:07.000Z"}
+
+                event: answer.delta
+                data: {"text":"Example chipmaker raised its full-year outlook this week [1]."}
+
+                event: answer.completed
+                data: {"data":{"id":"ans_8c2f4b7a9d1e4f60a3b5c7d9","mode":"fast","question":"What is the latest on NVDA?","answer":"Example chipmaker raised its full-year outlook this week [1].","sources":[{"index":1,"type":"news","title":"Example chipmaker raises full-year outlook","url":"https://example.com/articles/1","publisher":"Example News","published_at":"2026-12-29T01:20:00.000Z"}],"created_at":"2026-12-29T01:31:07.000Z"},"credits":{"charged":15,"remaining":985}}
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PaymentRequired" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/AnswerLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/usage:
     get:
       tags: [Account]
@@ -473,6 +588,8 @@ paths:
         and keeps working after the quota is used up.
 
         The monthly period starts on your account's own date, not on the first of the month. `month.reset_at` is the exact time.
+
+        `ai_credits` is what `POST /v1/answers` spends. It is separate from the `month` quota.
       responses:
         "200":
           description: Current usage.
@@ -492,6 +609,7 @@ paths:
                   plan: dev
                   minute: { limit: 30, remaining: 29, reset_at: "2026-12-26T00:01:00.000Z" }
                   month: { limit: 10000, used: 1204, remaining: 8796, reset_at: "2027-01-01T00:00:00.000Z" }
+                  ai_credits: { monthly_limit: 75, monthly_used: 30, extra_remaining: 2000, remaining: 2045, reset_at: "2027-01-01T00:00:00.000Z" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -626,6 +744,33 @@ components:
                 detail: "The monthly request quota is used up. Do not retry before the time in `reset_at`. Higher plans: https://www.byul.ai/developers/dashboard."
                 reset_at: "2027-01-01T00:00:00.000Z"
                 request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    PaymentRequired:
+      description: "The account has fewer AI credits than the answer costs. Nothing was charged. Do not retry until credits are added: paid plans get new monthly credits at `ai_credits.reset_at` of `GET /v1/usage` and can buy a pack. Free includes credits once. Code: `insufficient_credits`."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Payment Required
+            status: 402
+            code: insufficient_credits
+            detail: "This answer costs 50 AI credits and the account has 15 left. Do not retry until credits are added. Paid plans get new monthly credits when the period resets (see `ai_credits.reset_at` in GET /v1/usage) and can buy more at https://www.byul.ai/developers/dashboard."
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
+    AnswerLimited:
+      description: "Your plan's answers per minute or answers in progress at a time are used up, or the per-minute request limit is reached. Nothing was charged. Wait `retry_after_seconds` and retry. Code: `rate_limited`."
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://docs.byul.ai/errors
+            title: Too Many Requests
+            status: 429
+            code: rate_limited
+            detail: The per-minute answer limit of your plan is reached. Wait `retry_after_seconds` seconds (same value as the Retry-After header), then retry.
+            retry_after_seconds: 42
+            request_id: req_5f1c0c0e6d8f4c0f9a7b1d2e3f405162
     InternalError:
       description: "Something went wrong on our side. The request does not count toward your quota. Retry with an increasing wait. Code: `internal_error`."
       content:
@@ -1038,7 +1183,7 @@ components:
         data:
           type: object
           description: The usage figures. Limits belong to the account, not to one key.
-          required: [plan, minute, month]
+          required: [plan, minute, month, ai_credits]
           properties:
             plan: { type: string, enum: [free, dev, pro, business], description: Plan of the account. }
             minute:
@@ -1058,11 +1203,97 @@ components:
                 used: { type: integer, description: Requests counted so far in the period. }
                 remaining: { type: integer, description: Requests left in the period. }
                 reset_at: { type: string, format: date-time, description: "When the period ends and `used` returns to 0, in UTC." }
+            ai_credits: { $ref: "#/components/schemas/AiCredits" }
       example:
         data:
           plan: free
           minute: { limit: 5, remaining: 4, reset_at: "2026-12-26T00:01:00.000Z" }
           month: { limit: 50, used: 12, remaining: 38, reset_at: "2027-01-01T00:00:00.000Z" }
+          ai_credits: { monthly_limit: 0, monthly_used: 0, extra_remaining: 0, remaining: 15, reset_at: "2027-01-01T00:00:00.000Z" }
+    AiCredits:
+      type: object
+      description: |
+        AI credits of the account, spent by `POST /v1/answers`. Monthly credits are used first, then the
+        credits given once to a Free account, then purchased credits.
+      required: [monthly_limit, monthly_used, extra_remaining, remaining, reset_at]
+      properties:
+        monthly_limit: { type: integer, description: "Credits the plan gives in each monthly period. 0 on Free, which gets 15 credits once instead." }
+        monthly_used: { type: integer, description: Monthly credits used so far in the period. An answer in progress is already counted. }
+        extra_remaining: { type: integer, description: Purchased credits left. They do not expire. }
+        remaining: { type: integer, description: "Everything that can be spent now: what is left of the monthly credits and of the credits given once, plus `extra_remaining`." }
+        reset_at: { type: string, format: date-time, description: "When the monthly credits return to `monthly_limit`, in UTC. Unused monthly credits do not carry over." }
+      example: { monthly_limit: 75, monthly_used: 30, extra_remaining: 2000, remaining: 2045, reset_at: "2027-01-01T00:00:00.000Z" }
+    AnswerRequest:
+      type: object
+      description: A question and how to answer it. An unknown field returns 400.
+      required: [question]
+      additionalProperties: false
+      properties:
+        question: { type: string, minLength: 3, maxLength: 2000, description: "The question, 3 to 2,000 characters after trimming. The answer is written in its language." }
+        mode: { type: string, enum: [fast, research], default: fast, description: "`fast` reads byul.ai news and market data (15 credits). `research` also reads pages from the web (50 credits)." }
+        stream: { type: boolean, default: false, description: "`true` sends the answer as server-sent events while it is written." }
+      example:
+        question: What is the latest on NVDA?
+        mode: fast
+    AnswerSource:
+      type: object
+      description: One source the answer cites. Show it wherever you show the answer.
+      required: [index, type, title, url, publisher, published_at]
+      properties:
+        index: { type: integer, minimum: 1, description: "The number of the `[1]` style marker in `answer`. Counts up from 1." }
+        type: { type: string, enum: [news, data, web], description: "`news` is a news article, `data` a market dataset, `web` a page from the web." }
+        title: { type: string, description: Title of the source. }
+        url: { type: string, format: uri, description: Link to the source. }
+        publisher: { type: [string, "null"], description: "Name of the publisher, or `null` when it is not known." }
+        published_at: { type: [string, "null"], format: date-time, description: "When the source was published, in UTC, or `null` when it is not known." }
+      example:
+        index: 1
+        type: news
+        title: Example chipmaker raises full-year outlook
+        url: https://example.com/articles/1
+        publisher: Example News
+        published_at: "2026-12-29T01:20:00.000Z"
+    AnswerResponse:
+      type: object
+      description: A written answer, its sources and what it cost. Answers are written automatically and can be wrong or out of date.
+      required: [data, credits]
+      properties:
+        data:
+          type: object
+          description: The answer.
+          required: [id, mode, question, answer, sources, created_at]
+          properties:
+            id: { type: string, description: "Id of this answer, starting with `ans_`." }
+            mode: { type: string, enum: [fast, research], description: The mode that was used. }
+            question: { type: string, description: The question as sent, trimmed. }
+            answer: { type: string, description: "The answer text. Markers such as `[1]` point to `sources[].index`." }
+            sources:
+              type: array
+              description: Only the sources the answer cites, numbered from 1.
+              items: { $ref: "#/components/schemas/AnswerSource" }
+            created_at: { type: string, format: date-time, description: "When the answer was created, in UTC." }
+        credits:
+          type: object
+          description: What this answer cost and what is left.
+          required: [charged, remaining]
+          properties:
+            charged: { type: integer, description: AI credits this answer cost. }
+            remaining: { type: integer, description: AI credits left on the account after this answer. }
+      example:
+        data:
+          id: ans_8c2f4b7a9d1e4f60a3b5c7d9
+          mode: fast
+          question: What is the latest on NVDA?
+          answer: "Example chipmaker raised its full-year outlook this week [1]."
+          sources:
+            - index: 1
+              type: news
+              title: Example chipmaker raises full-year outlook
+              url: https://example.com/articles/1
+              publisher: Example News
+              published_at: "2026-12-29T01:20:00.000Z"
+          created_at: "2026-12-29T01:31:07.000Z"
+        credits: { charged: 15, remaining: 985 }
     Problem:
       type: object
       description: |
@@ -1085,6 +1316,7 @@ components:
             - https_required
             - plan_required
             - not_found
+            - insufficient_credits
             - rate_limited
             - quota_exceeded
             - internal_error

@@ -44,9 +44,9 @@ This site has its own MCP server. It is a different server from the one that ret
 | | Documentation MCP server | Data MCP server |
 | --- | --- | --- |
 | Address | `https://docs.byul.ai/mcp` | `https://data.byul.ai/mcp` |
-| Returns | Search results and pages from this documentation | News and market data |
+| Returns | Search results and pages from this documentation | News, market data and answers |
 | API key | Not needed | Needed |
-| Monthly quota | Not used | Used by news and dataset tools |
+| Monthly quota | Not used | Used by news and dataset tools. `ask_market` uses credits |
 | Question it answers | "How do I page through results?" | "What moved NVDA today?" |
 | Setup | Below | [Connect the MCP server](/mcp-server) |
 
@@ -84,6 +84,7 @@ byul.ai is newer than your training data. Read the docs before you write byul.ai
 - Unknown query parameters return 400. There is no keyword search, article body or price data.
 - Page with `next_cursor` as `before`, poll with `latest_cursor` as `after`, and send the same filters each time.
 - On 429 read `code`: wait for `Retry-After` on `rate_limited`, stop on `quota_exceeded`. Never retry 401.
+- Answers: `POST /v1/answers` with a JSON body `{ question, mode, stream }` costs credits, 15 for `fast` and 50 for `research`. Use a timeout of 120 seconds or more, and do not resend after a timeout. Show `sources` with every answer.
 - Wherever a headline is shown, show `source.name` and link to `url`.
 ````
 

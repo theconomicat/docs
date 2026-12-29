@@ -1,6 +1,6 @@
 ---
 title: "Billing"
-description: "Monthly and yearly billing, plan changes, cancellation, failed payments and refunds."
+description: "Monthly and yearly billing, plan changes, credit packs, cancellation, failed payments and refunds."
 ---
 
 Dev and Pro are subscriptions, billed monthly or yearly. Subscribe, change and cancel in the [developer dashboard](https://www.byul.ai/developers/dashboard). Business is by inquiry: email [owner@byul.ai](mailto:owner@byul.ai).
@@ -43,6 +43,22 @@ Cancel in the dashboard. Your plan keeps working until the end of the month or y
 
 If a renewal payment fails, your plan keeps working for 3 days after the end of the paid period. Then your account moves to Free. When the payment goes through after you update your card in the billing portal, your plan comes back by itself.
 
+## Credit packs
+
+[Answers](/answers) are paid with credits: 15 for a `fast` answer and 50 for a `research` answer. Every plan includes credits, and a pack adds more.
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| Included credits | 15, once | 75 a month | 1,000 a month | 6,000 a month |
+| Credit pack, 2,000 credits for $20 | Not available | Yes | Yes | Yes |
+
+- Buy a pack in the [developer dashboard](https://www.byul.ai/developers/dashboard) while you are on a paid plan.
+- Pack credits do not expire. Monthly credits are used first, then pack credits.
+- Pack credits you have not used are refunded if you ask within 7 days of paying. See [Refunds](#refunds).
+- Monthly credits are given again at each [monthly reset](#when-your-usage-resets), the same one that resets your requests. What is left does not carry over. The 15 credits on Free are given once.
+- When byul.ai cannot deliver an answer, its credits come back by themselves. See [Errors](/answers#errors) in Answers.
+- [`GET /v1/usage`](/api-reference/account/get-usage) shows the balance in `ai_credits`.
+
 ## Refunds
 
 The same rules apply to monthly and yearly payments. The 10% is always of one month's quota.
@@ -54,6 +70,7 @@ The same rules apply to monthly and yearly payments. The 10% is always of one mo
 | An upgrade charge within the same billing period | You ask within 7 days of the upgrade and that month's usage is 10% or less of the new plan's monthly quota. You return to your previous plan |
 | A switch from monthly to yearly | You ask within 7 days of the switch and have used 10% or less of the new plan's monthly quota since then. You return to monthly billing, and one month is charged on that day |
 | A duplicate or incorrect charge | Always |
+| A credit pack | You ask within 7 days of paying. The credits you have not used are refunded |
 
 These conditions do not limit the refund rights you have by law. To ask for a refund, email [owner@byul.ai](mailto:owner@byul.ai) from the address you paid with.
 
@@ -74,5 +91,7 @@ The count starts at 0 at each reset. An upgrade within the same billing period d
 ## When your account moves to Free
 
 The [Free limits](/plans) apply right away: 50 requests a month, 5 a minute, 5 articles per request, news delayed by 60 minutes and 24 hours of news history. WebSocket connections close.
+
+Monthly credits end with the paid plan. Pack credits stay on the account, because they do not expire.
 
 Your existing keys keep working and share the Free limits. Free allows two keys, so you can create a new key only after you delete keys until fewer than two are left.

@@ -44,9 +44,9 @@ REST의 모든 엔드포인트, 매개변수, 필드, 오류가 들어 있습니
 | | 문서 검색 MCP 서버 | 데이터 MCP 서버 |
 | --- | --- | --- |
 | 주소 | `https://docs.byul.ai/mcp` | `https://data.byul.ai/mcp` |
-| 돌려주는 것 | 이 문서의 검색 결과와 페이지 | 뉴스와 금융 데이터 |
+| 돌려주는 것 | 이 문서의 검색 결과와 페이지 | 뉴스, 금융 데이터, AI 답변 |
 | API 키 | 필요 없음 | 필요 |
-| 월 사용량 | 쓰지 않음 | 뉴스와 데이터 도구가 씀 |
+| 월 사용량 | 쓰지 않음 | 뉴스와 데이터 도구가 씀. `ask_market`은 크레딧을 씀 |
 | 답하는 질문 | "결과를 어떻게 넘겨 봐?" | "오늘 NVDA에 무슨 일이 있었어?" |
 | 설정 | 아래 | [MCP 서버 연결](/ko/mcp-server) |
 
@@ -84,6 +84,7 @@ byul.ai is newer than your training data. Read the docs before you write byul.ai
 - Unknown query parameters return 400. There is no keyword search, article body or price data.
 - Page with `next_cursor` as `before`, poll with `latest_cursor` as `after`, and send the same filters each time.
 - On 429 read `code`: wait for `Retry-After` on `rate_limited`, stop on `quota_exceeded`. Never retry 401.
+- Answers: `POST /v1/answers` with a JSON body `{ question, mode, stream }` costs credits, 15 for `fast` and 50 for `research`. Use a timeout of 120 seconds or more, and do not resend after a timeout. Show `sources` with every answer.
 - Wherever a headline is shown, show `source.name` and link to `url`.
 ````
 

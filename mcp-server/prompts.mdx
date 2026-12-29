@@ -69,6 +69,15 @@ Ask for the as-of date and the source in the same question. Market data is delay
 
 Each tool call that returns news or data uses one request of your monthly quota. The first brief above uses three.
 
+## A written answer
+
+| Ask | Tool call |
+| --- | --- |
+| "Use byul.ai to answer: what is the latest on NVDA? Keep the numbered sources." | `ask_market` with `question` |
+| "Ask byul.ai in research mode why Treasury yields moved this week." | `ask_market` with `question` and `mode: "research"` |
+
+`ask_market` costs credits, 15 for a `fast` answer and 50 for a `research` answer, and does not use the monthly quota. The news and data tools use the monthly quota and no credits. To control which one is spent, name the tool or say "a written answer" or "the headlines" in your question. See [`ask_market`](/mcp-server/tools#ask_market).
+
 ## Watch for new articles
 
 If your assistant can run tasks on a schedule:

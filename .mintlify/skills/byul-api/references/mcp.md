@@ -58,8 +58,9 @@ Other agents: `npx add-mcp https://data.byul.ai/mcp --name byul --header "Author
 | `get_market_data` | One of the six datasets | 1 |
 | `list_datasets` | Describes the datasets | 0 |
 | `get_usage` | Plan and remaining requests | 0 |
+| `ask_market` | A written answer with numbered sources. Arguments `question` and `mode` (`fast` or `research`) | 0. Costs 15 or 50 credits |
 
-Connecting and listing tools use no quota. Every tool call counts toward the per-minute limit. `limit` takes 1 to 1,000 and is lowered to the plan maximum, and the result reports `applied_limit`.
+Connecting and listing tools use no quota. Every call of a news or data tool counts toward the per-minute limit, and `ask_market` has its own limits of answers per minute and in progress. `limit` takes 1 to 1,000 and is lowered to the plan maximum, and the result reports `applied_limit`.
 
 ## Protocol
 

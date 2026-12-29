@@ -1,6 +1,6 @@
 # REST reference
 
-Base address `https://data.byul.ai/v1`. Every request is `GET` with `Authorization: Bearer $BYUL_API_KEY` (or `X-API-Key`). Exact schemas: https://data.byul.ai/openapi.json.
+Base address `https://data.byul.ai/v1`. Every request is `GET`, except `POST /v1/answers`, with `Authorization: Bearer $BYUL_API_KEY` (or `X-API-Key`). Exact schemas: https://data.byul.ai/openapi.json.
 
 ## Response headers
 
@@ -11,7 +11,7 @@ Base address `https://data.byul.ai/v1`. Every request is `GET` with `Authorizati
 | `Retry-After` | Seconds to wait, on `429` and `503`. The error body has the same value as `retry_after_seconds`, or `reset_at` on `quota_exceeded` |
 | `X-Request-Id` | Include it when you report a problem |
 
-`400` and `404` responses count toward the monthly quota. `401`, `429` and `5xx` do not. Limits belong to the account and are shared by every key and by REST, MCP and WebSocket connection attempts.
+`400` and `404` responses count toward the monthly quota. `401`, `429` and `5xx` do not, and no response of `POST /v1/answers` does. Limits belong to the account and are shared by every key and by REST, MCP and WebSocket connection attempts.
 
 ## Reading older articles
 

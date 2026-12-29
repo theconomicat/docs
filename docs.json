@@ -59,7 +59,8 @@
       "This is the byul.ai Developer API documentation. To build an integration, read https://docs.byul.ai/ai-agents.md first. Every page is listed at https://docs.byul.ai/llms.txt, and exact schemas are at https://data.byul.ai/openapi.json.",
       "REST: https://data.byul.ai/v1. MCP: https://data.byul.ai/mcp (Streamable HTTP). WebSocket: wss://data.byul.ai/v1/stream (Pro and Business). All three take the header Authorization: Bearer <API key>.",
       "Use only documented endpoints, parameters and fields. Unknown query parameters return 400. There is no keyword search, article body or price data. Page with next_cursor as before, poll with latest_cursor as after, and send the same filters each time.",
-      "On 429 read the code field: wait retry_after_seconds on rate_limited, stop until reset_at on quota_exceeded. Never retry 401. Wherever a headline is shown, show source.name and link to url."
+      "On 429 read the code field: wait retry_after_seconds on rate_limited, stop until reset_at on quota_exceeded. Never retry 401. Wherever a headline is shown, show source.name and link to url.",
+      "POST https://data.byul.ai/v1/answers takes a JSON body with question, mode (fast or research) and stream, and returns a written answer with numbered sources. It costs credits (fast 15, research 50), not monthly requests. Use a timeout of 120 seconds or more, do not resend after a timeout, stop on 402 insufficient_credits, and show sources wherever the answer is shown."
     ]
   },
   "navigation": {
@@ -91,6 +92,7 @@
                 "pages": [
                   "index",
                   "quickstart",
+                  "answers",
                   "ai-agents",
                   "authentication",
                   "coverage"
@@ -132,7 +134,8 @@
                   "recipes/daily-digest",
                   "recipes/watchlist",
                   "recipes/ai-agent",
-                  "recipes/realtime-to-database"
+                  "recipes/realtime-to-database",
+                  "recipes/daily-answer"
                 ]
               },
               {
@@ -167,6 +170,12 @@
                 "pages": [
                   "GET /v1/data",
                   "GET /v1/data/{dataset}"
+                ]
+              },
+              {
+                "group": "Answers",
+                "pages": [
+                  "POST /v1/answers"
                 ]
               },
               {
@@ -212,6 +221,7 @@
                 "pages": [
                   "ko/index",
                   "ko/quickstart",
+                  "ko/answers",
                   "ko/ai-agents",
                   "ko/authentication",
                   "ko/coverage"
@@ -253,7 +263,8 @@
                   "ko/recipes/daily-digest",
                   "ko/recipes/watchlist",
                   "ko/recipes/ai-agent",
-                  "ko/recipes/realtime-to-database"
+                  "ko/recipes/realtime-to-database",
+                  "ko/recipes/daily-answer"
                 ]
               },
               {
@@ -288,6 +299,12 @@
                 "pages": [
                   "GET /v1/data",
                   "GET /v1/data/{dataset}"
+                ]
+              },
+              {
+                "group": "Answers",
+                "pages": [
+                  "POST /v1/answers"
                 ]
               },
               {

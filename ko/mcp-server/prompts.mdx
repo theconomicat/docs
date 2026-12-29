@@ -42,7 +42,7 @@ description: "용도별 질문과 그때 불리는 도구."
 | --- | --- |
 | "오늘 UTC 9시부터 12시 사이에 암호화폐 시장을 움직인 뉴스는?" | `search_news`에 `category: "crypto"`, `since`, `until` |
 | "CNBC 뉴스만 보여 줘." | `search_news`에 `source: "cnbc"` |
-| "뉴욕 시간으로 어제 나온 중요한 세계 시장 뉴스." | `search_news`에 `category: "global"`, `min_importance`, `since`, `until` |
+| "뉴욕 시간으로 어제 나온 중요한 세계 경제 뉴스." | `search_news`에 `category: "global"`, `min_importance`, `since`, `until` |
 
 시간대를 말해 주세요. 없으면 AI가 짐작해야 합니다.
 
@@ -68,6 +68,15 @@ description: "용도별 질문과 그때 불리는 도구."
 | "이번 주 NVDA 뉴스를 요약하고, NVDA 내부자 거래도 확인해 줘." | `search_news`, 이어서 `get_market_data` |
 
 뉴스나 데이터를 돌려주는 도구 호출은 한 번에 월 사용량 1을 씁니다. 위의 첫 브리핑은 3을 씁니다.
+
+## 글로 된 답 받기
+
+| 질문 | 도구 호출 |
+| --- | --- |
+| "byul.ai에 물어봐 줘. 엔비디아에 최근 무슨 일이 있었어? 출처 번호는 그대로 둬." | `ask_market`에 `question` |
+| "byul.ai의 research mode로 이번 주 미국 국채 금리가 왜 움직였는지 알아봐 줘." | `ask_market`에 `question`과 `mode: "research"` |
+
+`ask_market`은 크레딧을 씁니다. `fast` 답변은 15크레딧, `research` 답변은 50크레딧이고 월 사용량에는 들어가지 않습니다. 뉴스와 데이터 도구는 월 사용량을 쓰고 크레딧은 쓰지 않습니다. 어느 쪽을 쓸지 정하려면 질문에서 도구 이름을 말하거나 "글로 답해 줘", "제목만 보여 줘"처럼 말하세요. [`ask_market`](/ko/mcp-server/tools#ask_market)을 보세요.
 
 ## 새 뉴스 지켜보기
 

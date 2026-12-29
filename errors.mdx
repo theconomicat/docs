@@ -36,24 +36,27 @@ Every REST error from `https://data.byul.ai/v1` is an [RFC 9457](https://www.rfc
 | 400 | `invalid_cursor` | The cursor is not valid | Start again without a cursor | No |
 | 400 | `key_in_query` | The API key is in the URL | Send it in a header and create a new key | No |
 | 401 | `invalid_key` | The key is missing, wrong, revoked or expired. The response has `WWW-Authenticate: Bearer` | Check the key | No |
+| 402 | `insufficient_credits` | The account has fewer credits than the [answer](/answers) costs: 15 in `fast` mode, 50 in `research` mode | Use `fast`, wait for the monthly credits at `ai_credits.reset_at` of `GET /v1/usage`, or buy a [credit pack](/billing#credit-packs) | No |
 | 403 | `https_required` | The request was sent to `http://` | Use `https://` and create a new key | No |
 | 403 | `plan_required` | Your plan does not include this request, such as WebSocket on Free or Dev | Use a plan that includes it | No |
 | 404 | `not_found` | The article does not exist, was withdrawn or is older than your plan's history. Or the dataset or path does not exist. The answer is the same in every case | Do not retry | No |
-| 429 | `rate_limited` | The per-minute limit is reached, or the [limit per IP address](/plans#limits-per-ip-address). The IP limit applies before your key is checked, so that response has no `X-RateLimit` headers and can have an extra `error` field | Wait for `Retry-After` seconds | Yes |
+| 429 | `rate_limited` | The per-minute limit is reached, or the [limit per IP address](/plans#limits-per-ip-address). On `POST /v1/answers` it is the [limit of answers](/rate-limits#answers) per minute or in progress. The IP limit applies before your key is checked, so that response has no `X-RateLimit` headers and can have an extra `error` field | Wait for `Retry-After` seconds | Yes |
 | 429 | `quota_exceeded` | The monthly quota is used up. `Retry-After` can be days | Stop until the time in `X-Quota-Reset` | No |
 | 500 | `internal_error` | Something went wrong on our side | Retry later | Yes |
 | 503 | `temporarily_unavailable` | The service cannot answer right now | Wait for `Retry-After` seconds | Yes |
 
 New `code` values can be added. Treat an unknown code by its HTTP status.
 
-- `401`, `429` and `5xx` responses do not count toward your monthly quota. `400` and `404` do, except `key_in_query`.
+- `401`, `429` and `5xx` responses do not count toward your monthly quota. `400` and `404` do, except `key_in_query`. No response of `POST /v1/answers` counts toward it.
+- On `POST /v1/answers` a refused request costs no credits, and when byul.ai fails to deliver an answer the credits come back by themselves. In a stream, a failure after the start arrives as an [`error` event](/answers#streaming) with `code`, `detail` and `request_id`.
 - WebSocket has its own errors and close codes. See [If the connection is refused](/websocket#if-the-connection-is-refused) and [If the connection closes](/websocket#if-the-connection-closes).
 - MCP tools report the same problems as tool errors with HTTP `200`. See [In MCP and WebSocket](/rate-limits#in-mcp-and-websocket).
 
 ## Retries
 
 - Retry `rate_limited`, `internal_error` and `temporarily_unavailable`. Wait for `Retry-After` when it is present, or increase the wait after each failure.
-- Retry when no response arrives at all, such as a timeout or a dropped connection. All requests are `GET`, so sending one again changes nothing.
+- Retry when no response arrives at all, such as a timeout or a dropped connection. Sending a `GET` again changes nothing.
+- `POST /v1/answers` is different: a request that got no response may still be answered and charged, and sending it again is charged again. Give it a timeout of 120 seconds or more.
 - Other errors return the same result until you change the request, the key or the plan.
 - Do not repeat a `401`. An IP address that gets 300 of them within a minute is blocked for 10 minutes, and its connections then fail without an answer.
 - A complete helper in Python and JavaScript is in [Rate limits](/rate-limits#retry-correctly).

@@ -4,16 +4,17 @@ sidebarTitle: "Connect"
 description: "Add the byul.ai MCP server to Claude Code, Codex, Cursor, VS Code, Claude and other MCP clients, and check that it works."
 ---
 
-With this server an AI assistant calls byul.ai while it answers: the latest news, news for a ticker, and six market datasets.
+With this server an AI assistant calls byul.ai while it answers: the latest news, news for a ticker, six market datasets, and written answers with sources.
 
 | | |
 | --- | --- |
 | Address | `https://data.byul.ai/mcp` |
 | Transport | Streamable HTTP |
 | Authentication | `Authorization: Bearer YOUR_API_KEY`, the same [key](/authentication) as REST. There is no OAuth |
-| Tools | `get_latest_news`, `search_news`, `get_usage`, `list_datasets`, `get_market_data`. All read-only |
+| Tools | `get_latest_news`, `search_news`, `get_usage`, `list_datasets`, `get_market_data`, `ask_market`. All read-only except `ask_market`, which spends credits |
 | Plans | All |
 | Monthly quota | One request per call of `get_latest_news`, `search_news` or `get_market_data`. Connecting, listing tools, `get_usage` and `list_datasets` use none |
+| Credits | `ask_market` costs 15 credits per answer in `fast` mode and 50 in `research` mode. The other tools cost none |
 
 The setups below read the key from the environment variable `BYUL_API_KEY`. Create a key in the [developer dashboard](https://www.byul.ai/developers/dashboard).
 
@@ -228,8 +229,10 @@ curl -s -o /dev/null -w "%{http_code}\n" https://data.byul.ai/mcp \
 
 ## What the server does
 
-- All five tools only read. In the tool list each has `readOnlyHint: true`, `destructiveHint: false` and `idempotentHint: true`.
-- byul.ai receives the tool name and its arguments, such as a ticker. It does not receive your conversation or your files.
+- The five news and data tools only read. In the tool list each has `readOnlyHint: true`, `destructiveHint: false` and `idempotentHint: true`.
+- `ask_market` is the only tool that is not read-only: every call spends credits. In the tool list it has `readOnlyHint: false`, `destructiveHint: false` and `idempotentHint: false`, so a client may ask before it runs.
+- byul.ai receives the tool name and its arguments, such as a ticker or the question for `ask_market`. It does not receive your conversation or your files.
+- To write an answer, byul.ai may send the question to outside service providers that process it. byul.ai does not store the text of questions or answers.
 - Headlines are text written by third parties. Every news result starts with a line that marks the articles as data, not instructions, and each headline is returned as one quoted line.
 
 ## Which tool does what
@@ -247,8 +250,9 @@ The assistant picks the tool from your question.
 | See which market datasets exist | `list_datasets` | 0 |
 | Read 13F changes, insider trades, fails-to-deliver, Treasury auctions, money market fund assets or the Crypto Fear & Greed Index | `get_market_data` | 1 |
 | See how many requests are left | `get_usage` | 0 |
+| Get a written answer to a question, with numbered sources | `ask_market` | 0. It costs 15 or 50 credits |
 
-Every tool call also counts toward the per-minute limit. A `limit` above your plan's maximum per call is lowered, not rejected, and the result says so. [Tools](/mcp-server/tools) has the parameters, the results and the limits.
+Every tool call also counts toward the per-minute limit, and `ask_market` has [limits of its own](/mcp-server/tools#ask_market) on top. A `limit` above your plan's maximum per call is lowered, not rejected, and the result says so. [Tools](/mcp-server/tools) has the parameters, the results and the limits.
 
 ## What the data does not have
 
@@ -357,7 +361,7 @@ await client.close();
 The examples run on `mcp` 2.4 for Python and `@modelcontextprotocol/client` 2.6 for TypeScript.
 
 ```text
-['get_latest_news', 'search_news', 'get_usage', 'list_datasets', 'get_market_data']
+['get_latest_news', 'search_news', 'get_usage', 'list_datasets', 'get_market_data', 'ask_market']
 8 Example chipmaker raises full-year outlook https://example.com/articles/1
 ```
 

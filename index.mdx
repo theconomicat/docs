@@ -10,7 +10,7 @@ Market news headlines and six public financial datasets, as JSON. One API key wo
 | --- | --- | --- | --- |
 | Address | `https://data.byul.ai/v1` | `https://data.byul.ai/mcp` | `wss://data.byul.ai/v1/stream` |
 | Key | Header `Authorization: Bearer YOUR_API_KEY` | The same header | The same header, or an `auth` message |
-| Data | News and market data | News and market data | News |
+| Data | News, market data and answers | News, market data and answers | News |
 | Plans | All | All | Pro and Business |
 | Guide | [Quickstart](/quickstart) | [Connect over MCP](/mcp-server) | [Stream over WebSocket](/websocket) |
 
@@ -52,6 +52,8 @@ Create a key in the [developer dashboard](https://www.byul.ai/developers/dashboa
 - **News.** Headline, source name, link, importance score from 0 to 10, sentiment, ticker symbols, category and a breaking flag. Korean and Japanese headlines and key points exist only for sources that allow them and are `null` otherwise. World news starts on November 13, 2025 and Korean news on June 10, 2026. See [The news object](/news-object).
 - **Market data.** Six datasets from public filings and official statistics: 13F portfolio changes, insider trades, fails-to-deliver, US Treasury auctions, money market fund assets and the Crypto Fear & Greed Index. Each is the latest snapshot only, delayed and partial. See [Market data](/market-data).
 
+- **Answers.** `POST /v1/answers` takes a question and returns a written answer with numbered sources, from byul.ai news and market data or, in `research` mode, also from the web. Each answer costs credits. See [Answers](/answers).
+
 Not included: article bodies, prices or charts, keyword search and an official SDK. Scores and sentiment are automated labels, not investment advice. The full list is in [Coverage](/coverage#what-the-api-does-not-have).
 
 ## Plans
@@ -70,6 +72,7 @@ Free is for checking the connection and the response format: 50 requests a month
 | [Poll for new articles](/polling) | A loop that receives only what is new |
 | [Stream over WebSocket](/websocket) | Protocol, reconnect, close codes |
 | [Market data](/market-data) | The six datasets and their fields |
+| [Answers](/answers) | `POST /v1/answers`: modes, streaming, credits, limits and errors |
 | [Build with an AI agent](/ai-agents), [Agent skill](/agent-skill) | A prompt and a skill that let a coding agent implement the API |
 | [Connect over MCP](/mcp-server) | Claude Code, Codex, Cursor, VS Code and Claude |
 | [Rate limits](/rate-limits), [Errors](/errors) | What counts, headers, every error code, retry code |
@@ -78,6 +81,6 @@ Free is for checking the connection and the response format: 50 requests a month
 | [Docs for agents](/docs-for-agents) | llms.txt, Markdown pages, the docs search MCP server |
 | [API reference](/api-reference/news/list-news) | Every endpoint, parameter and field |
 
-Recipes are complete programs: [Slack alerts](/recipes/slack-alerts), [daily digest](/recipes/daily-digest), [watchlist](/recipes/watchlist), [AI agent tool](/recipes/ai-agent) and [realtime to database](/recipes/realtime-to-database).
+Recipes are complete programs: [Slack alerts](/recipes/slack-alerts), [daily digest](/recipes/daily-digest), [watchlist](/recipes/watchlist), [AI agent tool](/recipes/ai-agent), [realtime to database](/recipes/realtime-to-database) and [daily answer](/recipes/daily-answer).
 
 Before you show headlines to anyone, read [Sources and terms](/sources-and-terms). A ChatGPT connection is planned and has no release date.

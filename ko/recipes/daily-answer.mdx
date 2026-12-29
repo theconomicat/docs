@@ -1,0 +1,127 @@
+---
+title: "매일 아침 답변을 Slack에 올리기"
+sidebarTitle: "매일 아침 답변"
+description: "매일 아침 시장에 관한 질문 하나를 보내고, 답과 출처를 Slack 채널에 올립니다."
+---
+
+이 스크립트는 하루에 한 번 실행합니다. `POST https://data.byul.ai/v1/answers`에 질문 하나를 보내고, 답과 번호가 달린 출처를 Slack 수신 웹훅으로 올립니다.
+
+| 실행 | `MODE` | 31일 기준 한 달 크레딧 | 필요한 것 |
+| --- | --- | --- | --- |
+| 매일 | `fast` | 465 | Pro의 월 1,000크레딧. Dev는 월 75크레딧에 충전을 더합니다 |
+| 평일만 | `fast` | 최대 345 | 위와 같습니다 |
+| 매일 | `research` | 1,550 | Business의 월 6,000크레딧. Pro는 월 1,000크레딧에 충전을 더합니다 |
+
+Free의 크레딧은 처음 한 번 주는 15이고, `fast` 답변 한 번에 다 씁니다. 나만 보는 채널은 개인 용도라 Dev로 됩니다. 동료가 함께 보는 채널은 회사 내부 용도이므로 Pro나 Business가 필요합니다. [요금제별로 쓸 수 있는 범위](/ko/sources-and-terms#요금제별로-쓸-수-있는-범위)를 보세요.
+
+## 준비
+
+[개발자 대시보드](https://www.byul.ai/developers/dashboard)에서 byul.ai 키를 만들고, Slack에서 채널용 [수신 웹훅](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks)을 만듭니다.
+
+```bash
+export BYUL_API_KEY="YOUR_API_KEY"
+export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
+```
+
+## 스크립트
+
+```python Python
+# pip install requests. daily_answer.py로 저장
+import os
+import sys
+import time
+
+import requests
+
+ANSWERS_URL = "https://data.byul.ai/v1/answers"
+HEADERS = {"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"}
+WEBHOOK = os.environ["SLACK_WEBHOOK_URL"]
+QUESTION = "어제부터 지금까지 미국 주식에 가장 중요한 뉴스 세 가지는?"
+MODE = "fast"  # 15크레딧. "research"는 50크레딧
+
+
+def escape(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def ask():
+    for _ in range(3):
+        # 시간 초과에는 다시 보내지 않는다. 처음 요청이 답을 받고 차감될 수 있다
+        res = requests.post(
+            ANSWERS_URL, headers=HEADERS, json={"question": QUESTION, "mode": MODE}, timeout=130
+        )
+        if res.ok:
+            return res.json()
+        problem = res.json() if "json" in res.headers.get("Content-Type", "") else {}
+        code = problem.get("code")
+        if code == "rate_limited" or res.status_code >= 500:
+            # 차감되지 않았거나 크레딧이 돌아왔다
+            time.sleep(int(res.headers.get("Retry-After", 30)))
+            continue
+        # insufficient_credits, invalid_parameter, invalid_key: 다시 보내도 결과가 같다
+        sys.exit(f"{res.status_code} {code}: {problem.get('detail')}")
+    sys.exit("세 번 시도했지만 답을 받지 못했습니다")
+
+
+def post_to_slack(body):
+    data = body["data"]
+    lines = [f"*{escape(data['question'])}*", "", escape(data["answer"]), ""]
+    for source in data["sources"]:
+        publisher = f" | {escape(source['publisher'])}" if source["publisher"] else ""
+        lines.append(f"[{source['index']}] <{source['url']}|{escape(source['title'])}>{publisher}")
+    lines += ["", "_자동으로 쓴 답변입니다. 투자 조언이 아닙니다._"]
+    res = requests.post(WEBHOOK, json={"text": "\n".join(lines), "unfurl_links": False}, timeout=10)
+    res.raise_for_status()
+
+
+body = ask()
+post_to_slack(body)
+print(f"올림 {body['data']['id']}, 남은 크레딧: {body['credits']['remaining']}")
+```
+
+```bash
+python daily_answer.py
+```
+
+Slack에는 이렇게 보입니다.
+
+```text
+어제부터 지금까지 미국 주식에 가장 중요한 뉴스 세 가지는?
+
+예시 중앙은행이 금리를 동결했습니다 [1]. 예시 반도체 기업은 연간 전망을 올렸습니다 [2].
+
+[1] Example central bank holds rates steady | byul.ai
+[2] Example chipmaker raises full-year outlook | Example News
+
+자동으로 쓴 답변입니다. 투자 조언이 아닙니다.
+```
+
+이 예시의 답은 지어낸 것입니다.
+
+## 동작 방식
+
+- 한 번 실행하면 답변 한 번이라 비용이 정해져 있습니다. `fast`는 15크레딧, `research`는 50크레딧입니다. 답변은 월 호출 한도를 쓰지 않습니다.
+- `timeout=130`은 `research` 답변까지 기다릴 수 있는 값입니다. 내 쪽에서 시간이 초과된 요청은 다시 보내지 않습니다. 처음 요청이 답을 받고 차감될 수 있기 때문입니다.
+- `rate_limited`와 `5xx`는 `Retry-After`만큼 기다린 뒤 다시 보냅니다. 둘 다 크레딧이 들지 않습니다. 거부된 요청은 차감되지 않고, byul.ai가 답을 전하지 못하면 크레딧이 자동으로 돌아옵니다.
+- `insufficient_credits`가 오면 스크립트를 멈춥니다. 월 크레딧이 다시 들어오거나 충전하기 전에는 다시 보내도 소용없습니다.
+- 질문이 한국어라서 답도 한국어입니다. 다른 언어로 물으면 그 언어로 답합니다.
+
+cron으로 평일 07:00(UTC)에 실행하는 예입니다.
+
+```bash
+0 7 * * 1-5 cd /path/to/answer && BYUL_API_KEY=YOUR_API_KEY SLACK_WEBHOOK_URL=YOUR_WEBHOOK_URL python daily_answer.py
+```
+
+## 바꿔 쓰기
+
+| 목적 | 바꿀 것 |
+| --- | --- |
+| 배경까지 담긴 답 | `MODE = "research"`로 바꿉니다. 50크레딧이고 더 오래 걸립니다 |
+| 내 종목만 | `QUESTION`에 종목을 적습니다. 예: "어제부터 NVDA, TSLA, AAPL에 새로 나온 소식은?" |
+| 영어로 된 답 | `QUESTION`을 영어로 씁니다 |
+| 크레딧이 떨어지기 전에 멈추기 | `body["credits"]["remaining"]`이 다음 답변에 필요한 크레딧보다 적으면 끝내고 나에게 알립니다 |
+
+## 지켜야 할 것
+
+- 번호가 달린 출처를 답과 함께 두고, 출처마다 링크를 겁니다. 출처와 이용 조건의 [AI 답변](/ko/sources-and-terms#ai-답변)을 보세요.
+- 답변에는 시세, 차트, 투자 조언이 없으니 그런 질문은 하지 않습니다.

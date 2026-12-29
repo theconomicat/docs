@@ -1,0 +1,222 @@
+---
+title: "Answers"
+description: "Send a market question to POST /v1/answers and get a written answer with numbered sources. Modes, streaming, credits, limits and errors."
+---
+
+`POST https://data.byul.ai/v1/answers` takes a question about markets and returns a written answer with numbered sources. Each answer costs credits, which are separate from the monthly request quota.
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/answers" --max-time 130 \
+  -H "Authorization: Bearer $BYUL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is the latest on NVDA?"}'
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+res = requests.post(
+    "https://data.byul.ai/v1/answers",
+    headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+    json={"question": "What is the latest on NVDA?", "mode": "fast"},
+    timeout=130,
+)
+res.raise_for_status()
+body = res.json()
+
+print(body["data"]["answer"])
+for source in body["data"]["sources"]:
+    print(f'[{source["index"]}] {source["title"]} {source["url"]}')
+print("credits left:", body["credits"]["remaining"])
+```
+
+```javascript JavaScript
+// Node.js 18 or later. Save as ask.mjs and run: node ask.mjs
+const res = await fetch("https://data.byul.ai/v1/answers", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.BYUL_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ question: "What is the latest on NVDA?", mode: "fast" }),
+  signal: AbortSignal.timeout(130_000),
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+
+const { data, credits } = await res.json();
+console.log(data.answer);
+for (const source of data.sources) {
+  console.log(`[${source.index}] ${source.title} ${source.url}`);
+}
+console.log("credits left:", credits.remaining);
+```
+</CodeGroup>
+
+```json
+{
+  "data": {
+    "id": "ans_8c2f4b7a9d1e4f60a3b5c7d9",
+    "mode": "fast",
+    "question": "What is the latest on NVDA?",
+    "answer": "Example chipmaker raised its full-year outlook this week [1]. Two of its officers reported share sales earlier this month [2].",
+    "sources": [
+      {
+        "index": 1,
+        "type": "news",
+        "title": "Example chipmaker raises full-year outlook",
+        "url": "https://example.com/articles/1",
+        "publisher": "Example News",
+        "published_at": "2026-12-29T01:20:00.000Z"
+      },
+      {
+        "index": 2,
+        "type": "data",
+        "title": "Large insider trades (Form 4)",
+        "url": "https://www.sec.gov/search-filings",
+        "publisher": "U.S. Securities and Exchange Commission",
+        "published_at": null
+      }
+    ],
+    "created_at": "2026-12-29T01:31:07.000Z"
+  },
+  "credits": { "charged": 15, "remaining": 985 }
+}
+```
+
+The answer and the sources in this example are made up. The format is what the server returns.
+
+## Request
+
+The body is JSON. An unknown field returns `400` `invalid_parameter`.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `question` | string | Required. 3 to 2,000 characters. The answer is written in the language of the question |
+| `mode` | string | `fast` or `research`. `fast` by default |
+| `stream` | boolean | `true` sends the answer as it is written. `false` by default |
+
+## Choose a mode
+
+| `mode` | Reads | Use it when | Credits |
+| --- | --- | --- | --- |
+| `fast` | byul.ai news and market data | The question is about recent news or about the [market datasets](/market-data), and the answer should come quickly | 15 |
+| `research` | The same, plus pages from the web | The question needs background that headlines do not carry, and a longer wait is acceptable | 50 |
+
+News is read within your plan's delay and history, so on Free an answer does not see the last 60 minutes.
+
+## Response
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `data.id` | string | Id of this answer, starting with `ans_`. Answers are not stored, so keep the response if you need it again |
+| `data.mode`, `data.question` | string | The mode and the question as sent |
+| `data.answer` | string | The answer as text. It can contain short Markdown lists. Markers such as `[1]` point to `sources[].index` |
+| `data.sources` | array | Only the sources the answer cites, numbered from 1 |
+| `data.sources[].type` | string | `news`, `data` (a market dataset) or `web` |
+| `data.sources[].title`, `data.sources[].url` | string | Title and link of the source |
+| `data.sources[].publisher` | string or `null` | Name of the publisher |
+| `data.sources[].published_at` | string or `null` | When the source was published, in UTC |
+| `data.created_at` | string | When the answer was created, in UTC |
+| `credits.charged` | integer | Credits this answer cost |
+| `credits.remaining` | integer | Credits left on the account |
+
+## Streaming
+
+With `"stream": true` the response is `text/event-stream`. Use it whenever a person is waiting for the answer.
+
+| Event | `data` | Meaning |
+| --- | --- | --- |
+| `answer.started` | `{ "id", "mode", "created_at" }` | The answer has started |
+| `answer.delta` | `{ "text" }` | The next piece of the answer. Append it. Sent many times |
+| `answer.completed` | The same object as the response above | The full answer, its sources and `credits` |
+| `error` | `{ "code", "detail", "request_id" }` | The answer failed after it started. The stream ends |
+
+While nothing else is sent, the comment line `: keep-alive` arrives every 15 seconds. A request that is refused before the answer starts gets a normal [error response](#errors) with its HTTP status, not an event.
+
+```javascript JavaScript
+// Node.js 18 or later. Save as ask-stream.mjs and run: node ask-stream.mjs
+const res = await fetch("https://data.byul.ai/v1/answers", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.BYUL_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    question: "What moved Treasury yields this week?",
+    mode: "research",
+    stream: true,
+  }),
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+
+let buffer = "";
+for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+  buffer += chunk;
+  const blocks = buffer.split(/\r?\n\r?\n/);
+  buffer = blocks.pop(); // the last block may be incomplete
+  for (const block of blocks) {
+    const event = block.match(/^event: (.+)$/m)?.[1];
+    const data = block.match(/^data: (.+)$/m)?.[1];
+    if (!event || !data) continue; // ": keep-alive"
+    const payload = JSON.parse(data);
+    if (event === "answer.delta") process.stdout.write(payload.text);
+    if (event === "answer.completed") {
+      console.log("\n");
+      for (const source of payload.data.sources) {
+        console.log(`[${source.index}] ${source.title} ${source.url}`);
+      }
+    }
+    if (event === "error") throw new Error(`${payload.code}: ${payload.detail}`);
+  }
+}
+```
+
+## Credits and limits
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| Credits | 15, once | 75 a month | 1,000 a month | 6,000 a month |
+| Answers per minute | 1 | 2 | 10 | 30 |
+| Answers in progress at a time | 1 | 1 | 3 | 10 |
+
+- Monthly credits do not carry over to the next month.
+- On a paid plan you can buy a pack of 2,000 credits for $20. Pack credits do not expire and are used after the monthly credits. See [Credit packs](/billing#credit-packs).
+- Answers do not use the monthly request quota, and news requests do not use credits. A request for an answer does count as one toward the per-minute request limit.
+- `ai_credits` in [`GET /v1/usage`](/api-reference/account/get-usage) shows the credits left and when the monthly credits return.
+- Limits and credits belong to the account. All keys share them, and so do REST and MCP.
+
+## Errors
+
+Errors use the [same format](/errors) as the rest of the API. A request that is refused charges nothing.
+
+| Status | `code` | Meaning | What to do |
+| --- | --- | --- | --- |
+| 400 | `invalid_parameter` | An unknown field, or a value outside the table above | Fix the field named in `parameter` |
+| 402 | `insufficient_credits` | The account has fewer credits than the mode costs | Use `fast`, wait for the monthly credits at `ai_credits.reset_at` of `GET /v1/usage`, or buy a pack. Retrying does not help |
+| 429 | `rate_limited` | The limit of answers per minute or in progress is reached, or the per-minute request limit | Wait for `Retry-After` seconds, then send it again |
+| 500 | `internal_error` | Something went wrong on our side | Send it again later |
+| 503 | `temporarily_unavailable` | No answer can be written right now | Wait for `Retry-After` seconds, then send it again |
+
+- **Refunds.** When byul.ai cannot deliver an answer, the credits come back by themselves. This covers a `5xx` response and an `error` event in a stream.
+- **Closed connections.** If you close the connection before the answer is complete, the credits are not returned.
+- **Timeouts.** Set the client timeout to 120 seconds or more. A request you abandon and send again is charged twice.
+
+## What answers do not cover
+
+- Prices, quotes, charts and technical analysis
+- Your own data, such as a watchlist or a portfolio
+- Investment advice. An answer does not tell anyone to buy or sell
+
+A question about these, or one that is not about markets, is still charged.
+
+Answers are written automatically and can be wrong or out of date. Check the sources before you act on one.
+
+## Show the sources
+
+Wherever you show an answer, show its `sources` with it: the number, the title as a link to `url`, and `publisher` when it is not `null`. Which audience you may show it to depends on your plan. See [Answers](/sources-and-terms#answers) in Sources and terms, which also says how questions are handled.
+
+The same answers are available to AI assistants through the MCP tool [`ask_market`](/mcp-server/tools#ask_market). A complete program is in [Post a daily answer to Slack](/recipes/daily-answer), and the exact schema is in the [API reference](/api-reference/answers/create-answer).

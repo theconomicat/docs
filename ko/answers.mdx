@@ -1,0 +1,222 @@
+---
+title: "AI 답변"
+description: "POST /v1/answers에 시장에 관한 질문을 보내면 출처 번호가 달린 답을 받습니다. mode, 스트리밍, 크레딧, 한도, 오류를 설명합니다."
+---
+
+`POST https://data.byul.ai/v1/answers`에 시장에 관한 질문을 보내면 출처 번호가 달린 답을 받습니다. 답변마다 크레딧을 쓰며, 크레딧은 월 호출 한도와 따로 셉니다.
+
+<CodeGroup>
+```bash curl
+curl "https://data.byul.ai/v1/answers" --max-time 130 \
+  -H "Authorization: Bearer $BYUL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "엔비디아에 최근 무슨 일이 있었어?"}'
+```
+
+```python Python
+# pip install requests
+import os
+
+import requests
+
+res = requests.post(
+    "https://data.byul.ai/v1/answers",
+    headers={"Authorization": f"Bearer {os.environ['BYUL_API_KEY']}"},
+    json={"question": "엔비디아에 최근 무슨 일이 있었어?", "mode": "fast"},
+    timeout=130,
+)
+res.raise_for_status()
+body = res.json()
+
+print(body["data"]["answer"])
+for source in body["data"]["sources"]:
+    print(f'[{source["index"]}] {source["title"]} {source["url"]}')
+print("남은 크레딧:", body["credits"]["remaining"])
+```
+
+```javascript JavaScript
+// Node.js 18 이상. ask.mjs로 저장하고 node ask.mjs로 실행
+const res = await fetch("https://data.byul.ai/v1/answers", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.BYUL_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ question: "엔비디아에 최근 무슨 일이 있었어?", mode: "fast" }),
+  signal: AbortSignal.timeout(130_000),
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+
+const { data, credits } = await res.json();
+console.log(data.answer);
+for (const source of data.sources) {
+  console.log(`[${source.index}] ${source.title} ${source.url}`);
+}
+console.log("남은 크레딧:", credits.remaining);
+```
+</CodeGroup>
+
+```json
+{
+  "data": {
+    "id": "ans_8c2f4b7a9d1e4f60a3b5c7d9",
+    "mode": "fast",
+    "question": "엔비디아에 최근 무슨 일이 있었어?",
+    "answer": "예시 반도체 기업이 이번 주에 연간 전망을 올렸습니다 [1]. 이달 초에는 임원 두 명이 주식 매도를 신고했습니다 [2].",
+    "sources": [
+      {
+        "index": 1,
+        "type": "news",
+        "title": "Example chipmaker raises full-year outlook",
+        "url": "https://example.com/articles/1",
+        "publisher": "Example News",
+        "published_at": "2026-12-29T01:20:00.000Z"
+      },
+      {
+        "index": 2,
+        "type": "data",
+        "title": "Large insider trades (Form 4)",
+        "url": "https://www.sec.gov/search-filings",
+        "publisher": "U.S. Securities and Exchange Commission",
+        "published_at": null
+      }
+    ],
+    "created_at": "2026-12-29T01:31:07.000Z"
+  },
+  "credits": { "charged": 15, "remaining": 985 }
+}
+```
+
+이 예시의 답과 출처는 지어낸 것입니다. 형식은 서버가 돌려주는 그대로입니다.
+
+## 요청
+
+본문은 JSON입니다. 모르는 필드가 있으면 `400` `invalid_parameter`입니다.
+
+| 필드 | 타입 | 값 |
+| --- | --- | --- |
+| `question` | 문자열 | 필수. 3자에서 2,000자까지. 답은 질문한 언어로 씁니다 |
+| `mode` | 문자열 | `fast` 또는 `research`. 기본값은 `fast` |
+| `stream` | 불리언 | `true`면 답을 쓰는 대로 보냅니다. 기본값은 `false` |
+
+## mode 고르기
+
+| `mode` | 읽는 자료 | 이럴 때 고릅니다 | 크레딧 |
+| --- | --- | --- | --- |
+| `fast` | byul.ai 뉴스와 금융 데이터 | 최근 뉴스나 [금융 데이터](/ko/market-data)에 관한 질문이고 답을 빨리 받아야 할 때 | 15 |
+| `research` | 위 자료와 웹 문서 | 뉴스 제목만으로는 알 수 없는 배경이 필요하고 더 오래 기다려도 될 때 | 50 |
+
+뉴스는 요금제의 지연과 과거 범위 안에서만 읽습니다. 그래서 Free에서는 최근 60분의 뉴스가 답에 반영되지 않습니다.
+
+## 응답
+
+| 필드 | 타입 | 뜻 |
+| --- | --- | --- |
+| `data.id` | 문자열 | 이 답변의 id. `ans_`로 시작합니다. 답변은 저장되지 않으니 다시 필요하면 응답을 보관하세요 |
+| `data.mode`, `data.question` | 문자열 | 보낸 mode와 질문 그대로 |
+| `data.answer` | 문자열 | 글로 된 답. 짧은 Markdown 목록이 들어갈 수 있습니다. `[1]` 같은 표시는 `sources[].index`를 가리킵니다 |
+| `data.sources` | 배열 | 답에 인용한 출처만 들어 있고 번호는 1부터입니다 |
+| `data.sources[].type` | 문자열 | `news`, `data`(금융 데이터), `web` 중 하나 |
+| `data.sources[].title`, `data.sources[].url` | 문자열 | 출처의 제목과 링크 |
+| `data.sources[].publisher` | 문자열 또는 `null` | 발행한 곳의 이름 |
+| `data.sources[].published_at` | 문자열 또는 `null` | 출처가 발행된 시각(UTC) |
+| `data.created_at` | 문자열 | 답변을 만든 시각(UTC) |
+| `credits.charged` | 정수 | 이 답변에 쓴 크레딧 |
+| `credits.remaining` | 정수 | 계정에 남은 크레딧 |
+
+## 스트리밍
+
+`"stream": true`를 보내면 응답이 `text/event-stream`으로 옵니다. 사람이 답을 기다리는 화면에서는 이 방식을 쓰세요.
+
+| 이벤트 | `data` | 뜻 |
+| --- | --- | --- |
+| `answer.started` | `{ "id", "mode", "created_at" }` | 답변을 시작했습니다 |
+| `answer.delta` | `{ "text" }` | 답의 다음 조각입니다. 이어 붙입니다. 여러 번 옵니다 |
+| `answer.completed` | 위 응답과 같은 객체 | 완성된 답과 출처, `credits` |
+| `error` | `{ "code", "detail", "request_id" }` | 시작한 뒤에 실패했습니다. 스트림이 끝납니다 |
+
+보낼 것이 없는 동안에는 15초마다 주석 줄 `: keep-alive`가 옵니다. 답변을 시작하기 전에 거부된 요청은 이벤트가 아니라 HTTP 상태가 있는 보통의 [오류 응답](#오류)을 받습니다.
+
+```javascript JavaScript
+// Node.js 18 이상. ask-stream.mjs로 저장하고 node ask-stream.mjs로 실행
+const res = await fetch("https://data.byul.ai/v1/answers", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.BYUL_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    question: "이번 주 미국 국채 금리는 왜 움직였어?",
+    mode: "research",
+    stream: true,
+  }),
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+
+let buffer = "";
+for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+  buffer += chunk;
+  const blocks = buffer.split(/\r?\n\r?\n/);
+  buffer = blocks.pop(); // 마지막 조각은 덜 왔을 수 있다
+  for (const block of blocks) {
+    const event = block.match(/^event: (.+)$/m)?.[1];
+    const data = block.match(/^data: (.+)$/m)?.[1];
+    if (!event || !data) continue; // ": keep-alive"
+    const payload = JSON.parse(data);
+    if (event === "answer.delta") process.stdout.write(payload.text);
+    if (event === "answer.completed") {
+      console.log("\n");
+      for (const source of payload.data.sources) {
+        console.log(`[${source.index}] ${source.title} ${source.url}`);
+      }
+    }
+    if (event === "error") throw new Error(`${payload.code}: ${payload.detail}`);
+  }
+}
+```
+
+## 크레딧과 한도
+
+| | Free | Dev | Pro | Business |
+| --- | --- | --- | --- | --- |
+| 크레딧 | 처음 한 번 15 | 월 75 | 월 1,000 | 월 6,000 |
+| 분당 답변 | 1 | 2 | 10 | 30 |
+| 동시에 처리 중인 답변 | 1 | 1 | 3 | 10 |
+
+- 월 크레딧은 다음 달로 넘어가지 않습니다.
+- 유료 요금제에서는 2,000크레딧을 $20에 충전할 수 있습니다. 충전한 크레딧은 만료되지 않고, 월 크레딧을 다 쓴 뒤에 씁니다. [크레딧 충전](/ko/billing#크레딧-충전)을 보세요.
+- 답변은 월 호출 한도를 쓰지 않고, 뉴스 요청은 크레딧을 쓰지 않습니다. 답변 요청도 분당 호출에는 1회로 들어갑니다.
+- 남은 크레딧과 월 크레딧이 다시 들어오는 시각은 [`GET /v1/usage`](/ko/api-reference/account/get-usage)의 `ai_credits`에 있습니다.
+- 한도와 크레딧은 계정 단위입니다. 모든 키와 REST, MCP가 함께 씁니다.
+
+## 오류
+
+오류 형식은 API의 다른 주소와 [같습니다](/ko/errors). 거부된 요청에는 크레딧을 쓰지 않습니다.
+
+| 상태 | `code` | 뜻 | 할 일 |
+| --- | --- | --- | --- |
+| 400 | `invalid_parameter` | 모르는 필드이거나 값이 위 표의 범위를 벗어났습니다 | `parameter`에 적힌 필드를 고칩니다 |
+| 402 | `insufficient_credits` | 남은 크레딧이 그 mode에 필요한 것보다 적습니다 | `fast`를 쓰거나, 월 크레딧이 들어오는 시각(`GET /v1/usage`의 `ai_credits.reset_at`)을 기다리거나, 충전합니다. 다시 요청해도 소용없습니다 |
+| 429 | `rate_limited` | 분당 답변이나 동시에 처리 중인 답변 한도, 또는 분당 호출 한도에 닿았습니다 | `Retry-After`초만큼 기다린 뒤 다시 보냅니다 |
+| 500 | `internal_error` | 서버에서 문제가 생겼습니다 | 잠시 뒤 다시 보냅니다 |
+| 503 | `temporarily_unavailable` | 지금은 답변을 쓸 수 없습니다 | `Retry-After`초만큼 기다린 뒤 다시 보냅니다 |
+
+- **환불.** byul.ai 쪽 문제로 답을 전하지 못하면 크레딧이 자동으로 돌아옵니다. `5xx` 응답과 스트림의 `error` 이벤트가 여기에 해당합니다.
+- **끊은 연결.** 답이 끝나기 전에 연결을 끊으면 크레딧이 돌아오지 않습니다.
+- **시간 제한.** 클라이언트의 시간 제한은 120초 이상으로 두세요. 기다리다 그만두고 다시 보내면 두 번 차감됩니다.
+
+## 답변에 없는 것
+
+- 시세, 현재가, 차트, 기술적 분석
+- 관심 종목이나 포트폴리오 같은 내 데이터
+- 투자 조언. 답변은 사거나 팔라고 권하지 않습니다
+
+이런 질문이나 시장과 관계없는 질문에도 크레딧은 차감됩니다.
+
+답변은 자동으로 쓴 글이라 틀리거나 오래된 내용일 수 있습니다. 판단하기 전에 출처를 확인하세요.
+
+## 출처 표시하기
+
+답을 보여 주는 곳에는 `sources`를 함께 표시합니다. 번호, `url`로 가는 링크를 건 제목, `null`이 아닐 때의 `publisher`입니다. 누구에게 보여 줄 수 있는지는 요금제에 따라 다릅니다. 출처와 이용 조건의 [AI 답변](/ko/sources-and-terms#ai-답변)에 조건과 질문을 다루는 방식이 있습니다.
+
+AI 도구는 MCP 도구 [`ask_market`](/ko/mcp-server/tools#ask_market)으로 같은 답변을 받습니다. 그대로 실행되는 프로그램은 [매일 아침 답변을 Slack에 올리기](/ko/recipes/daily-answer)에, 정확한 스키마는 [API 참조](/ko/api-reference/answers/create-answer)에 있습니다.
